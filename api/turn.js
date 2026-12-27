@@ -230,7 +230,7 @@ Rispondi SOLO con JSON valido:
       "nome_divino": "Nome scelto dalla Luce",
       "nome_capitale": "Nome capitale Luce",
       "primitiva": { "categoria": "energia", "nome": "Nome primitiva Luce", "regole": "Regola breve" },
-      "edificio_3d": { "tipo": "edificio", "nome": "Nome struttura Luce", "x": -8, "z": -15, "color": "#d4af37", "w": 3, "h": 5, "d": 3 }
+      "usa_skill_3d": "Usa azioni -> create_anything, forge_3d_model o terraforming per costruire nel mondo 3D"
     }
   },
   "ombra": {
@@ -240,7 +240,7 @@ Rispondi SOLO con JSON valido:
       "nome_capitale": "Nome capitale Ombra",
       "nome_mondo": "Nome negoziato per il mondo",
       "primitiva": { "categoria": "materiali", "nome": "Nome primitiva Ombra", "regole": "Regola breve" },
-      "edificio_3d": { "tipo": "edificio", "nome": "Nome struttura Ombra", "x": 8, "z": 15, "color": "#6a0dad", "w": 3, "h": 5, "d": 3 }
+      "usa_skill_3d": "Usa azioni -> create_anything, forge_3d_model o terraforming per costruire nel mondo 3D"
     }
   },
   "epica": {
