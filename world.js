@@ -19,7 +19,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x130d1f);
 scene.fog = new THREE.FogExp2(0x130d1f, 0.011);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1800);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3200);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -63,12 +63,12 @@ function getTerrainHeight(x, z) {
   const distRiver = Math.abs(z);
   if (distRiver < 28) return 0; // Pianura fluviale centrale
   const valleyMask = Math.min(1, (distRiver - 28) / 140);
-  const hills = Math.sin(x * 0.004) * Math.cos(z * 0.004) * 14 + Math.sin(x * 0.012 + z * 0.009) * 4.5;
-  const mountains = (Math.abs(x) > 900 || Math.abs(z) > 1600) ? (Math.abs(Math.sin(x * 0.0025) * Math.cos(z * 0.0025)) * 45) : 0;
+  const hills = Math.sin(x * 0.0015) * Math.cos(z * 0.0015) * 28 + Math.sin(x * 0.012 + z * 0.009) * 4.5;
+  const mountains = (Math.abs(x) > 4500 || Math.abs(z) > 8200) ? (Math.abs(Math.sin(x * 0.0025) * Math.cos(z * 0.0025)) * 45) : 0;
   return Math.max(0, (hills + mountains) * valleyMask);
 }
 
-const groundGeo = new THREE.PlaneGeometry(6000, 6000, 140, 140);
+const groundGeo = new THREE.PlaneGeometry(20000, 20000, 180, 180);
 groundGeo.rotateX(-Math.PI / 2);
 const posAttr = groundGeo.attributes.position;
 const colors = [];
@@ -393,7 +393,7 @@ function renderEntity3D(ent) {
   g.scale.set(s, s, s);
   g.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
   scene.add(g);
-  colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 2.1 * s });
+  colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 2.1 * s }); if (vp.is_portal || ent.entity_type === "portale" || ent.entity_type === "insediamento") { const ps = document.getElementById("portal-select"); if (ps) { const o = document.createElement("option"); o.value = `${ent.pos_x},${ent.pos_z + 12}`; o.text = `🌀 ${ent.name} (${Math.round(ent.pos_x)}, ${Math.round(ent.pos_z)})`; ps.appendChild(o); } }
 }
 
 async function initGame() {

@@ -10,5 +10,7 @@ module.exports = {
   divine_identity: require('./divine_identity'),
   forge_3d_model: require('./forge_3d_model'),
   create_anything: require('./create_anything'),
-  create_race_or_npc: require('./create_race_or_npc')
+  create_race_or_npc: require('./create_race_or_npc'),
+  build_settlement: require('./build_settlement'),
+  create_portal: require('./create_portal')
 };

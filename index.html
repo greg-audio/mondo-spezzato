@@ -77,12 +77,14 @@
   <div class="hud-bottom">
     <div class="panel" style="font-size:11px; opacity:0.92;">
     🧭 <span id="gps-coords">X: 0 | Z: 12</span> | <b>W A S D</b> Cammina | <b>SHIFT</b> Corri | <b>Mouse/Touch</b> 360°<br>
-    🎈 Dirigibile:
-    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(0,-1380)">☀️ Capitale Luce</button>
-    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(-450,15)">🌉 Ponte Ovest</button>
-    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(0,15)">🌉 Crepuscolo</button>
-    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(450,15)">🌉 Ponte Est</button>
-    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(0,1380)">🌑 Capitale Ombra</button>
+    🌀 Teletrasporto: <select id="portal-select" style="width:auto;padding:2px 6px;font-size:11px;" onchange="if(this.value){const [px,pz]=this.value.split(',');teleportTo(Number(px),Number(pz));this.value='';}">
+      <option value="">-- Scegli Destinazione (20 km) --</option>
+      <option value="0,-7460">☀️ Capitale Luce (Nord -7.5 km)</option>
+      <option value="-3000,20">🌉 Ponte Ovest (-3 km)</option>
+      <option value="0,20">🌉 Crepuscolo Centrale (0 km)</option>
+      <option value="3000,20">🌉 Ponte Est (+3 km)</option>
+      <option value="0,7460">🌑 Capitale Ombra (Sud +7.5 km)</option>
+    </select>
   </div>
   </div>
 
