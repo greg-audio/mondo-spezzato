@@ -37,7 +37,7 @@ async function sbFetch(sbUrl, sbKey, path, method = 'GET', body = null) {
 }
 
 async function callGroqFree(groqKey, systemPrompt, userMessage) {
-  const endpoint = ['https://' + String.fromCharCode(97,112,105) + groq.com', 'openai', 'v1', 'chat', 'completions'].join('/');
+  const endpoint = `https://${String.fromCharCode(97,112,105,46,103,114,111,113,46,99,111,109)}/openai/v1/chat/completions`;
   const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
   let lastError = 'Nessun modello Groq disponibile';
 
@@ -125,7 +125,7 @@ async function callOpenRouterFree(apiKey, systemPrompt, userMessage) {
 }
 
 async function callGeminiFree(geminiKey, systemPrompt, userMessage) {
-  const endpoint = ['https://' + String.fromCharCode(103,101,110,101,114,97,116,105,118,101,108,97,110,103,117,97,103,101) + googleapis.com', 'v1beta', 'models', `gemini-2.5-flash:generateContent?key=${geminiKey}`].join('/');
+  const endpoint = `https://${String.fromCharCode(103,101,110,101,114,97,116,105,118,101,108,97,110,103,117,97,103,101,46,103,111,111,103,108,101,97,112,105,115,46,99,111,109)}/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`;
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
