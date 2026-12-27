@@ -43,17 +43,22 @@ async function getLiveFreeModels(apiKey) {
       headers: { 'Authorization': `Bearer ${apiKey}` }
     });
     const json = await res.json();
-    const freeIds = (json.data || [])
+    const allFree = (json.data || [])
       .filter(m => m.id && m.id.endsWith(':free'))
       .map(m => m.id);
-    if (freeIds.length > 0) return freeIds.slice(0, 8);
+
+    // Mette prima i modelli non-Google (es. Meta Llama, Qwen, Mistral, DeepSeek) che hanno meno coda
+    const nonGoogle = allFree.filter(id => !id.startsWith('google/'));
+    const google = allFree.filter(id => id.startsWith('google/'));
+    const combined = [...nonGoogle, ...google, 'openrouter/free'];
+    if (combined.length > 0) return combined.slice(0, 15);
   } catch (e) {}
   return ['openrouter/free'];
 }
 
-async function callOpenRouter(apiKey, models, systemPrompt, userMessage) {
+async function callOpenRouterFree(apiKey, models, systemPrompt, userMessage) {
   const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
-  let lastError = 'Nessun modello disponibile';
+  let lastError = 'Nessun modello gratuito disponibile';
 
   for (const model of models) {
     try {
@@ -72,20 +77,21 @@ async function callOpenRouter(apiKey, models, systemPrompt, userMessage) {
             { role: 'user', content: userMessage }
           ],
           temperature: 0.7,
-          max_tokens: 500
+          max_tokens: 750
         })
       });
 
       const data = await res.json();
       if (!data.error && data.choices && data.choices.length > 0) {
-        return data.choices.at(0)?.message?.content || '';
+        const content = data.choices.at(0)?.message?.content || '';
+        if (content.trim()) return { content, usedModel: model };
       }
-      lastError = `${model} -> ${JSON.stringify(data.error)}`;
+      lastError = `${model} -> ${data.error?.message || JSON.stringify(data.error)}`;
     } catch (e) {
       lastError = `${model} -> ${e.message}`;
     }
   }
-  throw new Error(`OpenRouter: ${lastError}`);
+  throw new Error(`OpenRouter Free: ${lastError}`);
 }
 
 module.exports = async function handler(req, res) {
@@ -116,35 +122,56 @@ module.exports = async function handler(req, res) {
     const turnNumber = (lastLog?.turn_number || 0) + 1;
     const isGenesis = world.official_name === 'Il Vuoto Primordiale' || primitives.length < 6;
 
-    const jsonFormat = `Rispondi SOLO con JSON valido:
+    const systemPrompt = `Sei il motore narrativo di un mondo 3D Steampunk. Simula in un'unica risposta:
+1) La DIVINITÀ DELLA LUCE (Aether-Punk: oro, marmo, ottone, vapore puro)
+2) La DIVINITÀ DELL'OMBRA (Iron-Abyss: ferro, ossidiana, fumo nero, fulmini violacei)
+3) Lo SCRITTORE DELL'EPICA (stile Silmarillion Steampunk, racconto narrativo vivo, NON un elenco).
+
+${WORLD_CONSTITUTION}
+
+Rispondi SOLO con JSON valido:
 {
-  "stato_trattativa": "ACCORDO",
-  "messaggio_dibattito": "Proclama epico (max 2 frasi)",
-  "proposta_mondo": {
-    "nome_divino": "Nome scelto",
-    "nome_capitale": "Nome capitale",
-    "nome_mondo": "Nome proposto per il mondo",
-    "primitiva": { "categoria": "energia", "nome": "Nome primitiva", "regole": "Regola breve" },
-    "edificio_3d": { "tipo": "edificio", "nome": "Nome struttura", "bioma": "luce", "x": -8, "z": -15, "color": "#d4af37", "w": 3, "h": 5, "d": 3 }
+  "luce": {
+    "messaggio_dibattito": "Proclama della Luce (max 2 frasi)",
+    "proposta_mondo": {
+      "nome_divino": "Nome scelto dalla Luce",
+      "nome_capitale": "Nome capitale Luce",
+      "primitiva": { "categoria": "energia", "nome": "Nome primitiva Luce", "regole": "Regola breve" },
+      "edificio_3d": { "tipo": "edificio", "nome": "Nome struttura Luce", "x": -8, "z": -15, "color": "#d4af37", "w": 3, "h": 5, "d": 3 }
+    }
+  },
+  "ombra": {
+    "messaggio_dibattito": "Risposta dell'Ombra (max 2 frasi)",
+    "proposta_mondo": {
+      "nome_divino": "Nome scelto dall'Ombra",
+      "nome_capitale": "Nome capitale Ombra",
+      "nome_mondo": "Nome negoziato per il mondo",
+      "primitiva": { "categoria": "materiali", "nome": "Nome primitiva Ombra", "regole": "Regola breve" },
+      "edificio_3d": { "tipo": "edificio", "nome": "Nome struttura Ombra", "x": 8, "z": 15, "color": "#6a0dad", "w": 3, "h": 5, "d": 3 }
+    }
+  },
+  "epica": {
+    "titolo": "Titolo epico del capitolo",
+    "racconto": "Brano narrativo stile Silmarillion Steampunk che racconta questo scontro creativo"
   }
 }`;
 
-    const context = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: crea primitive, scegli nomi e accordati sul nome del mondo.' : 'FASE EVOLUZIONE.'} Stato: ${JSON.stringify(world)}`;
+    const userMessage = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Stato attuale: ${JSON.stringify(world)}`;
 
-    // 2. Botta e Risposta (Luce -> Ombra)
-    const lightRaw = await callOpenRouter(orKey, freeModels, `Sei la DIVINITÀ DELLA LUCE.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, context);
-    const lightData = safeParseJSON(lightRaw, { messaggio_dibattito: 'La Luce accende il primo ingranaggio d’oro nel Vuoto.' });
+    // 2. Unica chiamata gratuita a OpenRouter
+    const { content: rawResponse, usedModel } = await callOpenRouterFree(orKey, freeModels, systemPrompt, userMessage);
+    const parsed = safeParseJSON(rawResponse, {});
 
-    const darkRaw = await callOpenRouter(orKey, freeModels, `Sei la DIVINITÀ DELL'OMBRA.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, `${context}\nLa Luce ha detto: "${lightData.messaggio_dibattito}". Rispondi e proponi la tua creazione.`);
-    const darkData = safeParseJSON(darkRaw, { stato_trattativa: 'ACCORDO', messaggio_dibattito: 'L’Ombra risponde accendendo le fornaci d’ossidiana.' });
+    const lightData = parsed.luce || { messaggio_dibattito: 'La Luce accende il primo ingranaggio d’oro nel Vuoto.' };
+    const darkData = parsed.ombra || { messaggio_dibattito: 'L’Ombra risponde accendendo le fornaci d’ossidiana.' };
 
-    // Salva i dialoghi
+    // 3. Salva i dialoghi
     await sbFetch(sbUrl, sbKey, 'divine_logs', 'POST', [
       { world_id: world.id, turn_number: turnNumber, speaker: 'light', message: lightData.messaggio_dibattito },
       { world_id: world.id, turn_number: turnNumber, speaker: 'dark', message: darkData.messaggio_dibattito }
     ]);
 
-    // 3. Aggiorna Mondo, Primitive ed Edifici 3D
+    // 4. Aggiorna Mondo, Primitive ed Edifici 3D
     const updates = {};
     if (lightData?.proposta_mondo?.nome_divino && world.deity_light_name.includes('In Genesi')) updates.deity_light_name = lightData.proposta_mondo.nome_divino;
     if (darkData?.proposta_mondo?.nome_divino && world.deity_dark_name.includes('In Genesi')) updates.deity_dark_name = darkData.proposta_mondo.nome_divino;
@@ -185,17 +212,11 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 4. Scrittore dell'Epica
-    const storyRaw = await callOpenRouter(
-      orKey,
-      freeModels,
-      `Sei lo SCRITTORE DELL'EPICA (stile Silmarillion Steampunk). Scrivi un breve brano narrativo (NON un elenco di fatti) su questo scontro tra Luce e Ombra. Rispondi SOLO JSON: {"titolo":"...","racconto":"..."}`,
-      JSON.stringify({ luce: lightData.messaggio_dibattito, ombra: darkData.messaggio_dibattito })
-    );
-    const story = safeParseJSON(storyRaw, {
+    // 5. Salva il Capitolo dell'Epica
+    const story = parsed.epica || {
       titolo: `Capitolo ${turnNumber}: La Prima Scintilla`,
       racconto: `${lightData.messaggio_dibattito} Ma dall'abisso giunse la risposta: ${darkData.messaggio_dibattito}`
-    });
+    };
 
     await sbFetch(sbUrl, sbKey, 'world_chapters', 'POST', {
       world_id: world.id,
@@ -205,7 +226,7 @@ module.exports = async function handler(req, res) {
       content: story.racconto
     });
 
-    return res.status(200).json({ success: true, turnNumber, lightData, darkData, story });
+    return res.status(200).json({ success: true, usedModel, turnNumber, lightData, darkData, story });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
