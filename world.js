@@ -168,14 +168,14 @@ function updateMovement() {
 
 // 4. CARICAMENTO DATI DA SUPABASE
 async function initGame() {
-  const { data: world } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
+  const { data: world, error: wErr } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single(); if (wErr) { document.getElementById('deities-subtitle').innerText = 'Errore DB: ' + wErr.message; }
   if (world) {
     currentWorld = world;
     document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
     document.getElementById('deities-subtitle').innerText = `☀️ ${world.deity_light_name} vs 🌑 ${world.deity_dark_name}`;
   }
 
-  const { data: authData } = await supabaseClient.auth.signInAnonymously();
+  loadWorldEntities(); loadDynamicRaces(); let authData = null; try { const resA = await supabaseClient.auth.signInAnonymously(); authData = resA.data; } catch(e) {}
   if (authData?.user) {
     currentUser = authData.user;
     document.getElementById('player-name').innerText = myUsername;
