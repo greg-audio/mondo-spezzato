@@ -203,6 +203,7 @@ module.exports = async function handler(req, res) {
     const world = worlds && worlds.length > 0 ? worlds.at(0) : null;
     if (!world) return res.status(404).json({ error: 'Mondo steampunk-1 non trovato su Supabase' });
 
+    const existingEntities = await sbFetch(sbUrl, sbKey, `world_entities?world_id=eq.${world.id}&select=name,entity_type,pos_x,pos_z&limit=25`) || [];
     const primitives = await sbFetch(sbUrl, sbKey, `divine_primitives?world_id=eq.${world.id}&select=*`) || [];
     const prayers = await sbFetch(sbUrl, sbKey, `player_prayers?world_id=eq.${world.id}&processed=eq.false&limit=5`) || [];
     const logs = await sbFetch(sbUrl, sbKey, `divine_logs?world_id=eq.${world.id}&order=created_at.desc&limit=1`) || [];
@@ -249,7 +250,7 @@ Rispondi SOLO con JSON valido:
   }
 }`;
 
-    const userMessage = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Preghiere dei mortali agli altari: ${JSON.stringify(prayers)}. Stato attuale: ${JSON.stringify(world)}`;
+    const userMessage = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Preghiere dei mortali agli altari: ${JSON.stringify(prayers)}. Edifici/NPC già presenti (usa coordinate libere!): ${JSON.stringify(existingEntities)}. Stato attuale: ${JSON.stringify(world)}`;
 
     // 2. Esegue in cascata: Groq -> OpenRouter Free -> Gemini
     const { content: rawResponse, usedModel } = await generateWithFallback(

@@ -9,5 +9,6 @@ module.exports = {
   instagram_herald: require('./instagram_herald'),
   divine_identity: require('./divine_identity'),
   forge_3d_model: require('./forge_3d_model'),
-  create_anything: require('./create_anything')
+  create_anything: require('./create_anything'),
+  create_race_or_npc: require('./create_race_or_npc')
 };

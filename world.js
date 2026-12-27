@@ -183,7 +183,7 @@ async function initGame() {
     await supabaseClient.from('profiles').upsert({ id: currentUser.id, username: myUsername });
   }
 
-  loadWorldEntities();
+  loadWorldEntities(); loadDynamicRaces();
   loadOtherPlayers();
   setupRealtime();
 }
@@ -198,6 +198,13 @@ function renderEntity3D(ent) {
   const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.55, roughness: 0.35 });
   const glowMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5 });
 
+  if (vp.is_npc) {
+    const npcGroup = buildAvatarMesh({ color: vp.color, isArtifact: vp.isArtifact, hair: "corti", horns: ent.created_by === "dark" ? "punte" : "nessuna" });
+    npcGroup.position.set(ent.pos_x, 0, ent.pos_z);
+    scene.add(npcGroup);
+    animatedEntities.push({ mesh: npcGroup, rotY: 0.008 });
+    return;
+  }
   if (vp.procedural_script) {
     try {
       const factory = new Function("THREE", "group", "window", "document", "fetch", "localStorage", vp.procedural_script);
@@ -410,3 +417,17 @@ window.addEventListener('resize', () => {
 
 initGame();
 animate();
+
+async function loadDynamicRaces() {
+  if (!currentWorld) return;
+  const { data } = await supabaseClient.from("divine_primitives").select("*").eq("world_id", currentWorld.id).eq("category", "razza_giocabile");
+  const sel = document.getElementById("race-select");
+  if (data && sel) {
+    data.forEach(r => {
+      const opt = document.createElement("option");
+      opt.value = r.name + "|" + Boolean(r.rules?.is_artefatto);
+      opt.text = (r.rules?.is_artefatto ? "⚙️ " : "✨ ") + r.name + " (Creata dalle Divinità)";
+      sel.appendChild(opt);
+    });
+  }
+}
