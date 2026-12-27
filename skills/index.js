@@ -4,5 +4,6 @@ module.exports = {
   magic_laws: require('./magic_laws'),
   npc_events: require('./npc_events'),
   judgment: require('./judgment'),
-  read_world_code: require('./read_world_code')
+  read_world_code: require('./read_world_code'),
+  instagram_herald: require('./instagram_herald')
 };
