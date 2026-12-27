@@ -199,6 +199,7 @@ module.exports = async function handler(req, res) {
     if (!world) return res.status(404).json({ error: 'Mondo steampunk-1 non trovato su Supabase' });
 
     const primitives = await sbFetch(sbUrl, sbKey, `divine_primitives?world_id=eq.${world.id}&select=*`) || [];
+    const prayers = await sbFetch(sbUrl, sbKey, `player_prayers?world_id=eq.${world.id}&processed=eq.false&limit=5`) || [];
     const logs = await sbFetch(sbUrl, sbKey, `divine_logs?world_id=eq.${world.id}&order=created_at.desc&limit=1`) || [];
 
     const lastLog = logs.length > 0 ? logs.at(0) : null;
@@ -239,7 +240,7 @@ Rispondi SOLO con JSON valido:
   }
 }`;
 
-    const userMessage = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Stato attuale: ${JSON.stringify(world)}`;
+    const userMessage = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Preghiere dei mortali agli altari: ${JSON.stringify(prayers)}. Stato attuale: ${JSON.stringify(world)}`;
 
     // 2. Esegue in cascata: Groq -> OpenRouter Free -> Gemini
     const { content: rawResponse, usedModel } = await generateWithFallback(
@@ -251,6 +252,8 @@ Rispondi SOLO con JSON valido:
     const parsed = safeParseJSON(rawResponse, {});
     const lightData = parsed.luce || { messaggio_dibattito: 'La Luce accende il primo ingranaggio d’oro nel Vuoto.' };
     const darkData = parsed.ombra || { messaggio_dibattito: 'L’Ombra risponde accendendo le fornaci d’ossidiana.' };
+
+    if (prayers.length > 0) { await sbFetch(sbUrl, sbKey, `player_prayers?world_id=eq.${world.id}&processed=eq.false`, "PATCH", { processed: true }); }
 
     // 3. Salva i dialoghi
     await sbFetch(sbUrl, sbKey, 'divine_logs', 'POST', [
