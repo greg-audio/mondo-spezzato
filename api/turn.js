@@ -315,21 +315,33 @@ Rispondi SOLO con JSON valido:
       }
     }
 
-    // 5. Salva il Capitolo dell'Epica
-    const story = parsed.epica || {
-      titolo: `Capitolo ${turnNumber}: La Prima Scintilla`,
-      racconto: `${lightData.messaggio_dibattito} Ma dall'abisso giunse la risposta: ${darkData.messaggio_dibattito}`
-    };
+    // 5. Capitolo Settimanale del Romanzo (1 a settimana = 26 in 6 mesi, o ?force_chapter=true)
+    const chapters = await sbFetch(sbUrl, sbKey, `world_chapters?world_id=eq.${world.id}&order=chapter_number.desc&limit=1`) || [];
+    const lastChap = chapters[0];
+    const daysSinceLast = lastChap ? (Date.now() - new Date(lastChap.created_at).getTime()) / 86400000 : 99;
+    const isSundayEvening = new Date().getUTCDay() === 0 && new Date().getUTCHours() >= 18;
+    const forceChap = req.query?.force_chapter === "true";
 
-    await sbFetch(sbUrl, sbKey, 'world_chapters', 'POST', {
-      world_id: world.id,
-      era: world.current_era,
-      chapter_number: turnNumber,
-      title: story.titolo,
-      content: story.racconto
-    });
+    let story = null;
+    if (forceChap || (daysSinceLast >= 6 && isSundayEvening)) {
+      const nextChapNum = (lastChap?.chapter_number || 0) + 1;
+      const weekLogs = await sbFetch(sbUrl, sbKey, `divine_logs?world_id=eq.${world.id}&order=created_at.desc&limit=30`) || [];
+      const epicaRes = await generateWithFallback(
+        { groqKey, orKey, geminiKey },
+        "Sei lo SCRITTORE DELL'EPICA (stile Silmarillion Steampunk). Unisci tutte le cronache della settimana in UN UNICO CAPITOLO DI ROMANZO (400-600 parole, Show Don't Tell, dialoghi, atmosfera di vapore e ingranaggi, ZERO elenchi puntati). Rispondi SOLO JSON: {\"titolo\":\"Capitolo X: ...\",\"racconto\":\"...\"}",
+        `Capitolo #${nextChapNum}. Cronache della settimana: ${JSON.stringify(weekLogs.reverse())}`
+      );
+      story = safeParseJSON(epicaRes.content, { titolo: `Capitolo ${nextChapNum}: Cronache dell'Eclisse`, racconto: epicaRes.content });
+      await sbFetch(sbUrl, sbKey, "world_chapters", "POST", {
+        world_id: world.id,
+        era: world.current_era,
+        chapter_number: nextChapNum,
+        title: story.titolo,
+        content: story.racconto
+      });
+    }
 
-    return res.status(200).json({ success: true, usedModel, turnNumber, lightData, darkData, story });
+    return res.status(200).json({ success: true, usedModel, turnNumber, lightData, darkData, weeklyChapterWritten: Boolean(story), story });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
