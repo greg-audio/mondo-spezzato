@@ -36,16 +36,25 @@ async function sbFetch(sbUrl, sbKey, path, method = 'GET', body = null) {
   return text ? JSON.parse(text) : null;
 }
 
-async function callOpenRouter(apiKey, systemPrompt, userMessage) {
-  const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
-  const models = [
-    'meta-llama/llama-3.3-70b-instruct:free',
-    'google/gemma-3-27b-it:free',
-    'mistralai/mistral-small-3.1-24b-instruct:free',
-    'openrouter/free'
-  ];
+async function getLiveFreeModels(apiKey) {
+  try {
+    const modelsUrl = ['https://openrouter.ai', 'api', 'v1', 'models'].join('/');
+    const res = await fetch(modelsUrl, {
+      headers: { 'Authorization': `Bearer ${apiKey}` }
+    });
+    const json = await res.json();
+    const freeIds = (json.data || [])
+      .filter(m => m.id && m.id.endsWith(':free'))
+      .map(m => m.id);
+    if (freeIds.length > 0) return freeIds.slice(0, 8);
+  } catch (e) {}
+  return ['openrouter/free'];
+}
 
+async function callOpenRouter(apiKey, models, systemPrompt, userMessage) {
+  const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
   let lastError = 'Nessun modello disponibile';
+
   for (const model of models) {
     try {
       const res = await fetch(endpoint, {
@@ -71,9 +80,9 @@ async function callOpenRouter(apiKey, systemPrompt, userMessage) {
       if (!data.error && data.choices && data.choices.length > 0) {
         return data.choices.at(0)?.message?.content || '';
       }
-      lastError = data.error?.message || lastError;
+      lastError = `${model} -> ${JSON.stringify(data.error)}`;
     } catch (e) {
-      lastError = e.message;
+      lastError = `${model} -> ${e.message}`;
     }
   }
   throw new Error(`OpenRouter: ${lastError}`);
@@ -92,6 +101,8 @@ module.exports = async function handler(req, res) {
         OPENROUTER_API_KEY: Boolean(orKey)
       });
     }
+
+    const freeModels = await getLiveFreeModels(orKey);
 
     // 1. Legge stato del Mondo 1
     const worlds = await sbFetch(sbUrl, sbKey, 'worlds?slug=eq.steampunk-1&select=*');
@@ -121,10 +132,10 @@ module.exports = async function handler(req, res) {
     const context = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: crea primitive, scegli nomi e accordati sul nome del mondo.' : 'FASE EVOLUZIONE.'} Stato: ${JSON.stringify(world)}`;
 
     // 2. Botta e Risposta (Luce -> Ombra)
-    const lightRaw = await callOpenRouter(orKey, `Sei la DIVINITÀ DELLA LUCE.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, context);
+    const lightRaw = await callOpenRouter(orKey, freeModels, `Sei la DIVINITÀ DELLA LUCE.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, context);
     const lightData = safeParseJSON(lightRaw, { messaggio_dibattito: 'La Luce accende il primo ingranaggio d’oro nel Vuoto.' });
 
-    const darkRaw = await callOpenRouter(orKey, `Sei la DIVINITÀ DELL'OMBRA.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, `${context}\nLa Luce ha detto: "${lightData.messaggio_dibattito}". Rispondi e proponi la tua creazione.`);
+    const darkRaw = await callOpenRouter(orKey, freeModels, `Sei la DIVINITÀ DELL'OMBRA.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, `${context}\nLa Luce ha detto: "${lightData.messaggio_dibattito}". Rispondi e proponi la tua creazione.`);
     const darkData = safeParseJSON(darkRaw, { stato_trattativa: 'ACCORDO', messaggio_dibattito: 'L’Ombra risponde accendendo le fornaci d’ossidiana.' });
 
     // Salva i dialoghi
@@ -177,6 +188,7 @@ module.exports = async function handler(req, res) {
     // 4. Scrittore dell'Epica
     const storyRaw = await callOpenRouter(
       orKey,
+      freeModels,
       `Sei lo SCRITTORE DELL'EPICA (stile Silmarillion Steampunk). Scrivi un breve brano narrativo (NON un elenco di fatti) su questo scontro tra Luce e Ombra. Rispondi SOLO JSON: {"titolo":"...","racconto":"..."}`,
       JSON.stringify({ luce: lightData.messaggio_dibattito, ombra: darkData.messaggio_dibattito })
     );
