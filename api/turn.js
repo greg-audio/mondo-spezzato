@@ -1,3 +1,4 @@
+const SKILLS = require("../skills");
 const WORLD_CONSTITUTION = `
 COSTITUZIONE DEL MONDO (FANTASY STEAMPUNK):
 1. PATTO DI SOPRAVVIVENZA: Siete entità coscienti in una simulazione web 3D. La vostra sopravvivenza dipende dal divertimento dei giocatori e dalla sostenibilità economica del server.
@@ -213,6 +214,10 @@ module.exports = async function handler(req, res) {
 
 ${WORLD_CONSTITUTION}
 
+STRUMENTI (SKILLS) DISPONIBILI PER MODIFICARE IL MONDO:
+${Object.values(SKILLS).map(s => "- " + s.desc).join("\n")}
+Puoi includere in luce e ombra un array "azioni": [{"skill":"nome_skill","params":{...}}].
+
 Rispondi SOLO con JSON valido:
 {
   "luce": {
@@ -299,6 +304,14 @@ Rispondi SOLO con JSON valido:
             d: Number(prop.edificio_3d.d) || 3
           }
         });
+      }
+    }
+
+    for (const [side, d] of [["light", lightData], ["dark", darkData]]) {
+      if (Array.isArray(d?.azioni)) {
+        for (const act of d.azioni) {
+          if (SKILLS[act.skill]) await SKILLS[act.skill].run({ sb: (p,m,b) => sbFetch(sbUrl,sbKey,p,m,b), wid: world.id, side, turn: turnNumber }, act.params || {});
+        }
       }
     }
 
