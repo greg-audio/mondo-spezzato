@@ -5,5 +5,6 @@ module.exports = {
   npc_events: require('./npc_events'),
   judgment: require('./judgment'),
   read_world_code: require('./read_world_code'),
-  instagram_herald: require('./instagram_herald')
+  instagram_herald: require('./instagram_herald'),
+  divine_identity: require('./divine_identity')
 };
