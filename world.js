@@ -59,16 +59,36 @@ function createGroundTexture() {
 }
 
 // Funzione topografica regionale (6000x6000m): valli, colline, montagne a Nord e Sud, pianura lungo il fiume
-function getTerrainHeight(x, z) {
-  const distRiver = Math.abs(z);
-  if (distRiver < 28) return 0; // Pianura fluviale centrale
-  const valleyMask = Math.min(1, (distRiver - 28) / 140);
-  const hills = Math.sin(x * 0.0015) * Math.cos(z * 0.0015) * 28 + Math.sin(x * 0.012 + z * 0.009) * 4.5;
-  const mountains = (Math.abs(x) > 4500 || Math.abs(z) > 8200) ? (Math.abs(Math.sin(x * 0.0025) * Math.cos(z * 0.0025)) * 45) : 0;
-  return Math.max(0, (hills + mountains) * valleyMask);
+// Topografia 20x20km con Mari (Ovest/Est), Grande Fiume (z=0), 2 Affluenti e 3 Laghi
+function getWaterDepth(x, z) {
+  // Mare a Ovest (x < -6500) e Mare a Est (x > +6500)
+  if (Math.abs(x) > 6500) return Math.min(25, (Math.abs(x) - 6500) * 0.04);
+  // Grande Fiume Principale (largo 90m: z tra -45 e +45)
+  if (Math.abs(z) < 45) return 6 * (1 - Math.abs(z) / 45);
+  // Affluente Nord-Ovest (x ~ -2200, z < 0)
+  if (z < 0 && Math.abs(x + 2200 - Math.sin(z * 0.002) * 180) < 22) return 4;
+  // Affluente Sud-Est (x ~ +2200, z > 0)
+  if (z > 0 && Math.abs(x - 2200 - Math.sin(z * 0.002) * 180) < 22) return 4;
+  // 3 Laghi: Lago Solare (2800, -3500), Lago dell'Abisso (-2800, 3500), Specchio Crepuscolo (1400, 350)
+  const lakes = [[2800, -3500, 380], [-2800, 3500, 380], [1400, 350, 220]];
+  for (const [lx, lz, lr] of lakes) {
+    const d = Math.hypot(x - lx, z - lz);
+    if (d < lr) return 8 * (1 - d / lr);
+  }
+  return 0;
 }
 
-const groundGeo = new THREE.PlaneGeometry(20000, 20000, 180, 180);
+function getTerrainHeight(x, z) {
+  const depth = getWaterDepth(x, z);
+  if (depth > 0) return -depth;
+  const distRiver = Math.abs(z);
+  const valleyMask = Math.min(1, Math.max(0, (distRiver - 45) / 380));
+  const hills = Math.sin(x * 0.0012) * Math.cos(z * 0.0012) * 36 + Math.sin(x * 0.004 + z * 0.003) * 11;
+  const peaks = (Math.abs(x) > 4200 && Math.abs(x) < 6200 || Math.abs(z) > 8200) ? (Math.abs(Math.sin(x * 0.0009) * Math.cos(z * 0.0009)) * 125) : 0;
+  return Math.max(0.2, (hills + peaks) * valleyMask);
+}
+
+const groundGeo = new THREE.PlaneGeometry(20000, 20000, 200, 200);
 groundGeo.rotateX(-Math.PI / 2);
 const posAttr = groundGeo.attributes.position;
 const colors = [];
@@ -76,18 +96,25 @@ for (let i = 0; i < posAttr.count; i++) {
   const vx = posAttr.getX(i), vz = posAttr.getZ(i);
   const vy = getTerrainHeight(vx, vz);
   posAttr.setY(i, vy);
-  // Colorazione bioma: Luce a Nord, Crepuscolo al Centro, Ombra a Sud, Neve/Ossidiana in quota
-  if (vy > 26) colors.push(vz < 0 ? 0.85 : 0.15, vz < 0 ? 0.88 : 0.08, vz < 0 ? 0.95 : 0.22);
-  else if (vz < -250) colors.push(0.24, 0.22, 0.18);
-  else if (vz > 250) colors.push(0.14, 0.10, 0.20);
-  else colors.push(0.18, 0.16, 0.24);
+  if (vy < 0) colors.push(0.08, 0.14, 0.24); // Fondale marino/fluviale
+  else if (vy < 2.2) colors.push(0.68, 0.62, 0.46); // Spiagge e rive sabbiose
+  else if (vy > 75) colors.push(vz < 0 ? 0.92 : 0.16, vz < 0 ? 0.94 : 0.07, vz < 0 ? 0.99 : 0.24);
+  else if (vz < -1200) colors.push(0.24, 0.26, 0.19);
+  else if (vz > 1200) colors.push(0.15, 0.09, 0.21);
+  else colors.push(0.19, 0.17, 0.26);
 }
-groundGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-const ground = new THREE.Mesh(
-  groundGeo,
-  new THREE.MeshStandardMaterial({ map: createGroundTexture(), vertexColors: true, roughness: 0.88 })
-);
+groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: createGroundTexture(), vertexColors: true, roughness: 0.88 }));
 scene.add(ground);
+
+// Superficie Acqua Globale (Mari, Grande Fiume, Affluenti e Laghi a livello y = -0.3)
+const waterPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(20000, 20000),
+  new THREE.MeshStandardMaterial({ color: 0x1565c0, emissive: 0x06213e, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.88 })
+);
+waterPlane.rotation.x = -Math.PI / 2;
+waterPlane.position.y = -0.3;
+scene.add(waterPlane);
 
 // Stelle nel cielo
 const starGeo = new THREE.BufferGeometry();
@@ -99,18 +126,12 @@ starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
 scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffeedd, size: 0.6 })));
 
 // Fiume dell'Eterno Crepuscolo & Ponte d'Ottone con Ingranaggi
-const river = new THREE.Mesh(
-  new THREE.PlaneGeometry(160, 5),
-  new THREE.MeshStandardMaterial({ color: 0x1b6ca8, emissive: 0x0a2540, roughness: 0.15, metalness: 0.4 })
-);
-river.rotation.x = -Math.PI / 2;
-river.position.y = 0.04;
-scene.add(river);
+
 
 const bridgeGroup = new THREE.Group();
 const deck = new THREE.Mesh(new THREE.BoxGeometry(6, 0.35, 7.5), new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.75, roughness: 0.25 }));
 deck.position.y = 0.25;
-const railL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.1, 7.5), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8 }));
+const railL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.3, 105), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8 }));
 railL.position.set(-2.85, 0.8, 0);
 const railR = railL.clone(); railR.position.x = 2.85;
 const gearL = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 16), new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85 }));
@@ -172,51 +193,89 @@ buildAltar(0, 25, false);
 function buildAvatarMesh(dna, labelText = '') {
   const group = new THREE.Group();
   const isArt = Boolean(dna.isArtifact);
-  const skinCol = isArt ? 0xb8860b : 0xd8b08c;
-  const outfitCol = isArt ? 0x4a3b22 : 0x2c243b;
+  const skinCol = isArt ? 0xc59b27 : 0xdcb896;
+  const clothCol = isArt ? 0x3d311d : 0x261f36;
+  const accentCol = new THREE.Color(dna.color || '#00ffff');
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.05, 0.48), new THREE.MeshStandardMaterial({ color: outfitCol, metalness: isArt ? 0.8 : 0.2 }));
-  torso.position.y = 1.25;
-  group.add(torso);
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinCol, metalness: isArt ? 0.85 : 0.12, roughness: isArt ? 0.25 : 0.65 });
+  const clothMat = new THREE.MeshStandardMaterial({ color: clothCol, metalness: isArt ? 0.75 : 0.2, roughness: 0.5 });
+  const glowMat = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.85 });
 
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), new THREE.MeshBasicMaterial({ color: dna.color || '#00ffff' }));
-  core.position.set(0, 1.32, 0.26);
-  group.add(core);
+  // Busto anatomico affusolato + Spallacci + Cintura
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.95, 14), clothMat);
+  torso.position.y = 1.32;
+  const chestCore = new THREE.Mesh(new THREE.SphereGeometry(isArt ? 0.14 : 0.08, 12, 12), glowMat);
+  chestCore.position.set(0, 1.45, 0.31);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.31, 0.14, 14), new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.8 }));
+  belt.position.y = 0.86;
+  group.add(torso, chestCore, belt);
 
-  // Gambe e Braccia articolate
-  const limbMat = new THREE.MeshStandardMaterial({ color: skinCol, metalness: isArt ? 0.75 : 0.1 });
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.34), limbMat); legL.position.set(-0.22, 0.38, 0);
-  const legR = legL.clone(); legR.position.x = 0.22;
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 0.26), limbMat); armL.position.set(-0.58, 1.25, 0);
-  const armR = armL.clone(); armR.position.x = 0.58;
-  group.add(legL, legR, armL, armR);
+  // Spalle arrotondate, Braccia e Gambe cilindriche affusolate con stivali
+  const shoulderGeo = new THREE.SphereGeometry(0.16, 10, 10);
+  const armGeo = new THREE.CylinderGeometry(0.11, 0.08, 0.78, 10);
+  const legGeo = new THREE.CylinderGeometry(0.14, 0.10, 0.82, 10);
+
+  const armL = new THREE.Group(); armL.position.set(-0.46, 1.68, 0);
+  const shL = new THREE.Mesh(shoulderGeo, clothMat);
+  const aMeshL = new THREE.Mesh(armGeo, skinMat); aMeshL.position.y = -0.38;
+  armL.add(shL, aMeshL);
+
+  const armR = new THREE.Group(); armR.position.set(0.46, 1.68, 0);
+  const shR = new THREE.Mesh(shoulderGeo, clothMat);
+  const aMeshR = new THREE.Mesh(armGeo, skinMat); aMeshR.position.y = -0.38;
+  armR.add(shR, aMeshR);
+
+  const legL = new THREE.Group(); legL.position.set(-0.18, 0.82, 0);
+  const lMeshL = new THREE.Mesh(legGeo, clothMat); lMeshL.position.y = -0.41;
+  legL.add(lMeshL);
+
+  const legR = new THREE.Group(); legR.position.set(0.18, 0.82, 0);
+  const lMeshR = new THREE.Mesh(legGeo, clothMat); lMeshR.position.y = -0.41;
+  legR.add(lMeshR);
+
+  group.add(armL, armR, legL, legR);
   group.userData = { legL, legR, armL, armR };
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), limbMat);
-  head.position.y = 2.12;
-  group.add(head);
+  // Collo & Testa sferica scolpita con Occhi luminosi
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 10), skinMat);
+  neck.position.y = 1.85;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 14), skinMat);
+  head.scale.set(0.92, 1.08, 0.96);
+  head.position.y = 2.14;
 
+  const eyeGeo = new THREE.SphereGeometry(0.042, 8, 8);
+  const eyeL = new THREE.Mesh(eyeGeo, glowMat); eyeL.position.set(-0.10, 2.16, 0.26);
+  const eyeR = new THREE.Mesh(eyeGeo, glowMat); eyeR.position.set(0.10, 2.16, 0.26);
+  group.add(neck, head, eyeL, eyeR);
+
+  // Capelli scolpiti / Cresta / Visore
+  const hairMat = new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.4, metalness: isArt ? 0.7 : 0.1 });
   if (dna.hair && dna.hair !== 'rasati') {
-    const hairH = dna.hair === 'lunghi' ? 0.85 : 0.22;
-    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.68, hairH, 0.68), new THREE.MeshStandardMaterial({ color: dna.color || '#d4af37' }));
-    hair.position.set(0, dna.hair === 'lunghi' ? 2.05 : 2.5, -0.04);
-    group.add(hair);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    cap.position.set(0, 2.16, -0.02);
+    group.add(cap);
+    if (dna.hair === 'lunghi') {
+      const mane = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.65, 12), hairMat);
+      mane.position.set(0, 1.88, -0.14);
+      group.add(mane);
+    }
   }
   if (dna.beard && dna.beard !== 'nessuna') {
-    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.48, dna.beard === 'lunga' ? 0.55 : 0.22, 0.2), new THREE.MeshStandardMaterial({ color: dna.color || '#d4af37' }));
-    beard.position.set(0, 1.82, 0.31);
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.22, dna.beard === 'lunga' ? 0.55 : 0.25, 10), hairMat);
+    beard.rotation.x = Math.PI;
+    beard.position.set(0, dna.beard === 'lunga' ? 1.72 : 1.86, 0.22);
     group.add(beard);
   }
   if (dna.horns && dna.horns !== 'nessuna') {
-    const hGeo = new THREE.ConeGeometry(0.09, 0.48, 6);
-    const hMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.7 });
-    const lH = new THREE.Mesh(hGeo, hMat); lH.position.set(-0.24, 2.62, 0);
-    const rH = new THREE.Mesh(hGeo, hMat); rH.position.set(0.24, 2.62, 0);
+    const hGeo = new THREE.ConeGeometry(0.065, 0.44, 8);
+    const hMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, metalness: 0.7 });
+    const lH = new THREE.Mesh(hGeo, hMat); lH.position.set(-0.18, 2.48, 0.04); lH.rotation.z = 0.25;
+    const rH = new THREE.Mesh(hGeo, hMat); rH.position.set(0.18, 2.48, 0.04); rH.rotation.z = -0.25;
     group.add(lH, rH);
   }
   if (labelText) {
     const lbl = makeLabel(labelText, dna.color || '#ffd700');
-    lbl.position.y = 3.15;
+    lbl.position.y = 2.95;
     lbl.scale.set(3.4, 0.65, 1);
     group.add(lbl);
   }
@@ -224,7 +283,7 @@ function buildAvatarMesh(dna, labelText = '') {
 }
 
 myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
-myAvatarMesh.position.set(0, 0, 14);
+myAvatarMesh.position.set(0, 0, 58);
 scene.add(myAvatarMesh);
 
 // 3. CONTROLLI TELECAMERA 360°, MOVIMENTO RELATIVO & COLLISIONI
