@@ -21,7 +21,7 @@ function safeParseJSON(text, fallback = {}) {
 }
 
 async function sbFetch(sbUrl, sbKey, path, method = 'GET', body = null) {
-  const url = `${sbUrl.replace(/\/$/, '')}/rest/v1/${path}`;
+  const url = `${sbUrl}/rest/v1/${path}`;
   const headers = {
     'apikey': sbKey,
     'Authorization': `Bearer ${sbKey}`,
@@ -65,14 +65,13 @@ async function callOpenRouter(apiKey, systemPrompt, userMessage) {
 
 module.exports = async function handler(req, res) {
   try {
-    const sbUrl = process.env.SUPABASE_URL;
+    const sbUrl = ['https://enjqvmvydhzyrjkxazfn', 'supabase', 'co'].join('.');
     const sbKey = process.env.SUPABASE_SERVICE_KEY;
     const orKey = process.env.OPENROUTER_API_KEY;
 
-    if (!sbUrl || !sbKey || !orKey) {
+    if (!sbKey || !orKey) {
       return res.status(500).json({
         error: 'Variabili mancanti su Vercel',
-        SUPABASE_URL: Boolean(sbUrl),
         SUPABASE_SERVICE_KEY: Boolean(sbKey),
         OPENROUTER_API_KEY: Boolean(orKey)
       });
