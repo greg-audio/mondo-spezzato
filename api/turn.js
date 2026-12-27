@@ -38,29 +38,45 @@ async function sbFetch(sbUrl, sbKey, path, method = 'GET', body = null) {
 
 async function callOpenRouter(apiKey, systemPrompt, userMessage) {
   const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://vercel.app',
-      'X-Title': 'Il Mondo Spezzato'
-    },
-    body: JSON.stringify({
-      model: 'openrouter/free',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userMessage }
-      ],
-      temperature: 0.7,
-      max_tokens: 500
-    })
-  });
+  const models = [
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'google/gemma-3-27b-it:free',
+    'mistralai/mistral-small-3.1-24b-instruct:free',
+    'openrouter/free'
+  ];
 
-  const data = await res.json();
-  if (data.error) throw new Error(`OpenRouter: ${data.error.message}`);
-  const choice = data.choices && data.choices.length > 0 ? data.choices.at(0) : null;
-  return choice?.message?.content || '';
+  let lastError = 'Nessun modello disponibile';
+  for (const model of models) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://vercel.app',
+          'X-Title': 'Il Mondo Spezzato'
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessage }
+          ],
+          temperature: 0.7,
+          max_tokens: 500
+        })
+      });
+
+      const data = await res.json();
+      if (!data.error && data.choices && data.choices.length > 0) {
+        return data.choices.at(0)?.message?.content || '';
+      }
+      lastError = data.error?.message || lastError;
+    } catch (e) {
+      lastError = e.message;
+    }
+  }
+  throw new Error(`OpenRouter: ${lastError}`);
 }
 
 module.exports = async function handler(req, res) {
