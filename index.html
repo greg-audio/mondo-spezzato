@@ -75,9 +75,15 @@
   </div>
 
   <div class="hud-bottom">
-    <div class="panel" style="font-size:11px; opacity:0.85;">
-      🎮 PC: <b>W A S D</b> / Frecce | 📱 Touch: Trascina per camminare
-    </div>
+    <div class="panel" style="font-size:11px; opacity:0.92;">
+    🧭 <span id="gps-coords">X: 0 | Z: 12</span> | <b>W A S D</b> Cammina | <b>SHIFT</b> Corri | <b>Mouse/Touch</b> 360°<br>
+    🎈 Dirigibile:
+    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(0,-1380)">☀️ Capitale Luce</button>
+    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(-450,15)">🌉 Ponte Ovest</button>
+    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(0,15)">🌉 Crepuscolo</button>
+    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(450,15)">🌉 Ponte Est</button>
+    <button style="padding:2px 6px;font-size:10px;" onclick="teleportTo(0,1380)">🌑 Capitale Ombra</button>
+  </div>
   </div>
 
   <!-- 1. Creatore Avatar -->

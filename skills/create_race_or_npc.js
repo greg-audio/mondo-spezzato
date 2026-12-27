@@ -11,8 +11,8 @@ module.exports = {
     return ctx.sb('world_entities', 'POST', {
       world_id: ctx.wid, created_by: ctx.side, entity_type: 'npc_vivo',
       name: p.nome || 'Sentinella', biome: ctx.side,
-      pos_x: Math.max(-45, Math.min(45, Number(p.x) || 0)),
-      pos_z: Math.max(-45, Math.min(45, Number(p.z) || 0)),
+      pos_x: Math.max(-1500, Math.min(1500, Number(p.x) || 0)),
+      pos_z: Math.max(-1500, Math.min(1500, Number(p.z) || 0)),
       visual_params: { is_npc: true, color: p.color || (ctx.side === 'light' ? '#ffd700' : '#9b30ff'), isArtifact: Boolean(p.is_artefatto) },
       metadata: { descrizione: p.descrizione || '' }
     });

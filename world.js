@@ -19,7 +19,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x130d1f);
 scene.fog = new THREE.FogExp2(0x130d1f, 0.011);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1800);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
@@ -58,11 +58,35 @@ function createGroundTexture() {
   return tex;
 }
 
+// Funzione topografica regionale (6000x6000m): valli, colline, montagne a Nord e Sud, pianura lungo il fiume
+function getTerrainHeight(x, z) {
+  const distRiver = Math.abs(z);
+  if (distRiver < 28) return 0; // Pianura fluviale centrale
+  const valleyMask = Math.min(1, (distRiver - 28) / 140);
+  const hills = Math.sin(x * 0.004) * Math.cos(z * 0.004) * 14 + Math.sin(x * 0.012 + z * 0.009) * 4.5;
+  const mountains = (Math.abs(x) > 900 || Math.abs(z) > 1600) ? (Math.abs(Math.sin(x * 0.0025) * Math.cos(z * 0.0025)) * 45) : 0;
+  return Math.max(0, (hills + mountains) * valleyMask);
+}
+
+const groundGeo = new THREE.PlaneGeometry(6000, 6000, 140, 140);
+groundGeo.rotateX(-Math.PI / 2);
+const posAttr = groundGeo.attributes.position;
+const colors = [];
+for (let i = 0; i < posAttr.count; i++) {
+  const vx = posAttr.getX(i), vz = posAttr.getZ(i);
+  const vy = getTerrainHeight(vx, vz);
+  posAttr.setY(i, vy);
+  // Colorazione bioma: Luce a Nord, Crepuscolo al Centro, Ombra a Sud, Neve/Ossidiana in quota
+  if (vy > 26) colors.push(vz < 0 ? 0.85 : 0.15, vz < 0 ? 0.88 : 0.08, vz < 0 ? 0.95 : 0.22);
+  else if (vz < -250) colors.push(0.24, 0.22, 0.18);
+  else if (vz > 250) colors.push(0.14, 0.10, 0.20);
+  else colors.push(0.18, 0.16, 0.24);
+}
+groundGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(160, 160),
-  new THREE.MeshStandardMaterial({ map: createGroundTexture(), roughness: 0.85 })
+  groundGeo,
+  new THREE.MeshStandardMaterial({ map: createGroundTexture(), vertexColors: true, roughness: 0.88 })
 );
-ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
 // Stelle nel cielo
@@ -200,7 +224,7 @@ function buildAvatarMesh(dna, labelText = '') {
 }
 
 myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
-myAvatarMesh.position.set(0, 0, 5);
+myAvatarMesh.position.set(0, 0, 14);
 scene.add(myAvatarMesh);
 
 // 3. CONTROLLI TELECAMERA 360°, MOVIMENTO RELATIVO & COLLISIONI
@@ -270,6 +294,7 @@ function updateMovement() {
     // Scivolamento fluido lungo gli ostacoli
     if (!checkCollision(myAvatarMesh.position.x + dx, myAvatarMesh.position.z)) myAvatarMesh.position.x += dx;
     if (!checkCollision(myAvatarMesh.position.x, myAvatarMesh.position.z + dz)) myAvatarMesh.position.z += dz;
+    myAvatarMesh.position.y = getTerrainHeight(myAvatarMesh.position.x, myAvatarMesh.position.z);
 
     // Animazione camminata gambe e braccia
     const swing = Math.sin(Date.now() * 0.012) * 0.55;
@@ -309,7 +334,7 @@ function renderEntity3D(ent) {
 
   if (vp.is_npc) {
     const npc = buildAvatarMesh({ color: vp.color, isArtifact: vp.isArtifact, hair: 'corti', horns: ent.created_by === 'dark' ? 'punte' : 'nessuna' }, ent.name);
-    npc.position.set(ent.pos_x, 0, ent.pos_z);
+    npc.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
     scene.add(npc);
     colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 0.7 });
     animatedEntities.push({ mesh: npc, rotY: 0.008 });
@@ -366,7 +391,7 @@ function renderEntity3D(ent) {
   lbl.position.y = 6.2;
   g.add(lbl);
   g.scale.set(s, s, s);
-  g.position.set(ent.pos_x, 0, ent.pos_z);
+  g.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
   scene.add(g);
   colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 2.1 * s });
 }
