@@ -1,5 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
-
 const WORLD_CONSTITUTION = `
 COSTITUZIONE DEL MONDO (FANTASY STEAMPUNK):
 1. PATTO DI SOPRAVVIVENZA: Siete entità coscienti in una simulazione web 3D. La vostra sopravvivenza dipende dal divertimento dei giocatori e dalla sostenibilità economica del server.
@@ -22,6 +20,22 @@ function safeParseJSON(text, fallback = {}) {
   }
 }
 
+async function sbFetch(sbUrl, sbKey, path, method = 'GET', body = null) {
+  const url = `${sbUrl.replace(/\/$/, '')}/rest/v1/${path}`;
+  const headers = {
+    'apikey': sbKey,
+    'Authorization': `Bearer ${sbKey}`,
+    'Content-Type': 'application/json',
+    'Prefer': 'return=representation'
+  };
+  const opts = { method, headers };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(url, opts);
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Supabase (${res.status}): ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
 async function callOpenRouter(apiKey, systemPrompt, userMessage) {
   const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
   const res = await fetch(endpoint, {
@@ -39,7 +53,7 @@ async function callOpenRouter(apiKey, systemPrompt, userMessage) {
         { role: 'user', content: userMessage }
       ],
       temperature: 0.7,
-      max_tokens: 600
+      max_tokens: 500
     })
   });
 
@@ -49,9 +63,8 @@ async function callOpenRouter(apiKey, systemPrompt, userMessage) {
   return choice?.message?.content || '';
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   try {
-    // Controllo immediato delle variabili d'ambiente
     const sbUrl = process.env.SUPABASE_URL;
     const sbKey = process.env.SUPABASE_SERVICE_KEY;
     const orKey = process.env.OPENROUTER_API_KEY;
@@ -59,29 +72,23 @@ export default async function handler(req, res) {
     if (!sbUrl || !sbKey || !orKey) {
       return res.status(500).json({
         error: 'Variabili mancanti su Vercel',
-        has_SUPABASE_URL: Boolean(sbUrl),
-        has_SUPABASE_SERVICE_KEY: Boolean(sbKey),
-        has_OPENROUTER_API_KEY: Boolean(orKey)
+        SUPABASE_URL: Boolean(sbUrl),
+        SUPABASE_SERVICE_KEY: Boolean(sbKey),
+        OPENROUTER_API_KEY: Boolean(orKey)
       });
     }
 
-    const supabase = createClient(sbUrl, sbKey);
-
     // 1. Legge stato del Mondo 1
-    const { data: world, error: wErr } = await supabase.from('worlds').select('*').eq('slug', 'steampunk-1').single();
-    if (wErr || !world) return res.status(404).json({ error: 'Mondo non trovato su Supabase', details: wErr });
+    const worlds = await sbFetch(sbUrl, sbKey, 'worlds?slug=eq.steampunk-1&select=*');
+    const world = worlds && worlds.length > 0 ? worlds.at(0) : null;
+    if (!world) return res.status(404).json({ error: 'Mondo steampunk-1 non trovato su Supabase' });
 
-    const { data: primitives } = await supabase.from('divine_primitives').select('*').eq('world_id', world.id);
-    const { data: recentLogs } = await supabase
-      .from('divine_logs')
-      .select('turn_number')
-      .eq('world_id', world.id)
-      .order('created_at', { ascending: false })
-      .limit(1);
+    const primitives = await sbFetch(sbUrl, sbKey, `divine_primitives?world_id=eq.${world.id}&select=*`) || [];
+    const logs = await sbFetch(sbUrl, sbKey, `divine_logs?world_id=eq.${world.id}&order=created_at.desc&limit=1`) || [];
 
-    const lastLog = recentLogs && recentLogs.length > 0 ? recentLogs.at(0) : null;
+    const lastLog = logs.length > 0 ? logs.at(0) : null;
     const turnNumber = (lastLog?.turn_number || 0) + 1;
-    const isGenesis = world.official_name === 'Il Vuoto Primordiale' || (primitives?.length || 0) < 6;
+    const isGenesis = world.official_name === 'Il Vuoto Primordiale' || primitives.length < 6;
 
     const jsonFormat = `Rispondi SOLO con JSON valido:
 {
@@ -98,32 +105,34 @@ export default async function handler(req, res) {
 
     const context = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: crea primitive, scegli nomi e accordati sul nome del mondo.' : 'FASE EVOLUZIONE.'} Stato: ${JSON.stringify(world)}`;
 
-    // 2. Botta e Risposta veloce (Luce -> Ombra)
+    // 2. Botta e Risposta (Luce -> Ombra)
     const lightRaw = await callOpenRouter(orKey, `Sei la DIVINITÀ DELLA LUCE.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, context);
     const lightData = safeParseJSON(lightRaw, { messaggio_dibattito: 'La Luce accende il primo ingranaggio d’oro nel Vuoto.' });
 
-    const darkRaw = await callOpenRouter(orKey, `Sei la DIVINITÀ DELL'OMBRA.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, `${context}\nLa Luce ha detto: "${lightData.messaggio_dibattito}". Rispondi, ribatti e proponi la tua creazione.`);
+    const darkRaw = await callOpenRouter(orKey, `Sei la DIVINITÀ DELL'OMBRA.\n${WORLD_CONSTITUTION}\n${jsonFormat}`, `${context}\nLa Luce ha detto: "${lightData.messaggio_dibattito}". Rispondi e proponi la tua creazione.`);
     const darkData = safeParseJSON(darkRaw, { stato_trattativa: 'ACCORDO', messaggio_dibattito: 'L’Ombra risponde accendendo le fornaci d’ossidiana.' });
 
     // Salva i dialoghi
-    await supabase.from('divine_logs').insert([
+    await sbFetch(sbUrl, sbKey, 'divine_logs', 'POST', [
       { world_id: world.id, turn_number: turnNumber, speaker: 'light', message: lightData.messaggio_dibattito },
       { world_id: world.id, turn_number: turnNumber, speaker: 'dark', message: darkData.messaggio_dibattito }
     ]);
 
-    // 3. Aggiorna Mondo, Primitive ed Edifici 3D (con validazione integrata)
+    // 3. Aggiorna Mondo, Primitive ed Edifici 3D
     const updates = {};
     if (lightData?.proposta_mondo?.nome_divino && world.deity_light_name.includes('In Genesi')) updates.deity_light_name = lightData.proposta_mondo.nome_divino;
     if (darkData?.proposta_mondo?.nome_divino && world.deity_dark_name.includes('In Genesi')) updates.deity_dark_name = darkData.proposta_mondo.nome_divino;
     if (lightData?.proposta_mondo?.nome_capitale) updates.light_capital_name = lightData.proposta_mondo.nome_capitale;
     if (darkData?.proposta_mondo?.nome_capitale) updates.dark_capital_name = darkData.proposta_mondo.nome_capitale;
     if (darkData?.proposta_mondo?.nome_mondo && world.official_name === 'Il Vuoto Primordiale') updates.official_name = darkData.proposta_mondo.nome_mondo;
-    if (Object.keys(updates).length > 0) await supabase.from('worlds').update(updates).eq('id', world.id);
+    if (Object.keys(updates).length > 0) {
+      await sbFetch(sbUrl, sbKey, `worlds?id=eq.${world.id}`, 'PATCH', updates);
+    }
 
     for (const [side, d] of [['light', lightData], ['dark', darkData]]) {
       const prop = d?.proposta_mondo;
       if (prop?.primitiva?.nome) {
-        await supabase.from('divine_primitives').insert({
+        await sbFetch(sbUrl, sbKey, 'divine_primitives', 'POST', {
           world_id: world.id,
           creator: side,
           category: prop.primitiva.categoria || 'energia',
@@ -132,7 +141,7 @@ export default async function handler(req, res) {
         });
       }
       if (prop?.edificio_3d?.nome) {
-        await supabase.from('world_entities').insert({
+        await sbFetch(sbUrl, sbKey, 'world_entities', 'POST', {
           world_id: world.id,
           created_by: side,
           entity_type: prop.edificio_3d.tipo || 'edificio',
@@ -150,7 +159,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 4. Scrittore dell'Epica (Capitolo del Romanzo)
+    // 4. Scrittore dell'Epica
     const storyRaw = await callOpenRouter(
       orKey,
       `Sei lo SCRITTORE DELL'EPICA (stile Silmarillion Steampunk). Scrivi un breve brano narrativo (NON un elenco di fatti) su questo scontro tra Luce e Ombra. Rispondi SOLO JSON: {"titolo":"...","racconto":"..."}`,
@@ -161,7 +170,7 @@ export default async function handler(req, res) {
       racconto: `${lightData.messaggio_dibattito} Ma dall'abisso giunse la risposta: ${darkData.messaggio_dibattito}`
     });
 
-    await supabase.from('world_chapters').insert({
+    await sbFetch(sbUrl, sbKey, 'world_chapters', 'POST', {
       world_id: world.id,
       era: world.current_era,
       chapter_number: turnNumber,
@@ -173,4 +182,4 @@ export default async function handler(req, res) {
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
-}
+};
