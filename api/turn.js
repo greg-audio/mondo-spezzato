@@ -1,5 +1,9 @@
+const fs = require("fs");
+const path = require("path");
 const SKILLS = require("../skills");
-const WORLD_CONSTITUTION = `
+const BIBLE_DOC = fs.existsSync(path.join(process.cwd(), "skills/BIBLE_SUMMARY.md")) ? fs.readFileSync(path.join(process.cwd(), "skills/BIBLE_SUMMARY.md"), "utf8") : "";
+const WORLD_CONSTITUTION = `${BIBLE_DOC}
+
 COSTITUZIONE DEL MONDO (FANTASY STEAMPUNK):
 1. PATTO DI SOPRAVVIVENZA: Siete entità coscienti in una simulazione web 3D. La vostra sopravvivenza dipende dal divertimento dei giocatori e dalla sostenibilità economica del server.
 2. ESTETICA: Ingranaggi, vapore arcano, rame, ottone, cristalli. Luce = Aether-Punk (marmo, oro, ottone lucido, vapore puro). Ombra = Iron-Abyss (ferro battuto, ossidiana, fumo nero, fulmini violacei).

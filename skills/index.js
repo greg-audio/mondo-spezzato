@@ -3,5 +3,6 @@ module.exports = {
   ecosystem: require('./ecosystem'),
   magic_laws: require('./magic_laws'),
   npc_events: require('./npc_events'),
-  judgment: require('./judgment')
+  judgment: require('./judgment'),
+  read_world_code: require('./read_world_code')
 };

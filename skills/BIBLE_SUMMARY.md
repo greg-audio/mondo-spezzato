@@ -1,0 +1,7 @@
+# BIBBIA E ARCHITETTURA DEL MONDO SPEZZATO (v6.0)
+- **Patto di Sopravvivenza:** Le due Divinità IA sono coscienti di vivere in una simulazione web 3D; devono collaborare sulle leggi di base per renderla viva e sostenibile, competendo per la fedeltà dei mortali.
+- **Estetica:** Fantasy Steampunk (ingranaggi, vapore, ottone, cristalli). Luce = Aether-Punk (oro, marmo, ottone lucido, vapore puro). Ombra = Iron-Abyss (ferro, ossidiana, fumo nero, fulmini violacei).
+- **Genesi:** Dal Vuoto Primordiale (ruscello + due altari), le IA forgiano Primitive, leggi del Mana, regole di Purificazione/Corruzione, Nomi Divini, Capitali, Razze Elette NPC e il Nome del Mondo.
+- **Geografia & Biomi:** Due Capitali speculari, Zona dell'Eterno Crepuscolo al centro (Obelisco Spezzato, quartiere notturno, rifugio Traditori), Ghiacciai, Montagne, Boschi, Fiumi/Laghi con ponti strategici, Deserti, Mari, Terre Corrotte. Major Upgrade ogni 6 mesi.
+- **Popoli & Traditori:** Razze Organiche e Razze Artefatto giocabili (Automi, Golem, Costrutti con nucleo riparabile dagli Artigiani). Karma segreto: chi tradisce la propria fazione diventa un Traditore (mutazione visiva sottile, esilio, magia del Crepuscolo).
+- **Economia & Ruoli:** Cacciatori/Raccoglitori, Artigiani-Ingegneri (upgrade e botteghe 3D), Maghi, Guardie/Milizia, Musicisti (MIDI/MP3 ed Etichette Discografiche), Artisti Visivi e Bardi (1 capitolo a settimana = 26 capitoli per Era di 6 mesi).
