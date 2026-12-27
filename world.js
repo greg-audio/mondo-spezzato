@@ -198,7 +198,13 @@ function renderEntity3D(ent) {
   const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.55, roughness: 0.35 });
   const glowMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5 });
 
-  if (vp.custom_blueprint && Array.isArray(vp.parti) && vp.parti.length > 0) {
+  if (vp.procedural_script) {
+    try {
+      const factory = new Function("THREE", "group", "window", "document", "fetch", "localStorage", vp.procedural_script);
+      const tickFn = factory(THREE, g, undefined, undefined, undefined, undefined);
+      if (typeof tickFn === "function") animatedEntities.push({ customTick: tickFn });
+    } catch (err) { console.warn("Errore rendering procedurale:", ent.name, err); }
+  } else if (vp.custom_blueprint && Array.isArray(vp.parti) && vp.parti.length > 0) {
     vp.parti.forEach(pt => {
       let geo;
       if (pt.geo === "sfera") geo = new THREE.SphereGeometry(0.6, 14, 12);
@@ -392,7 +398,7 @@ function animate() {
   updateMovement();
   lightAltar.rotation.y += 0.01;
   darkAltar.rotation.y -= 0.01;
-  animatedEntities.forEach(a => { if (a.rotY) a.mesh.rotation.y += a.rotY; if (a.bob) a.mesh.position.y = Math.abs(Math.sin(Date.now() * 0.003)) * 0.35; });
+  animatedEntities.forEach(a => { if (a.rotY) a.mesh.rotation.y += a.rotY; if (a.bob) a.mesh.position.y = Math.abs(Math.sin(Date.now() * 0.003)) * 0.35; if (a.customTick) { try { a.customTick(Date.now() * 0.001); } catch(e) {} } });
   renderer.render(scene, camera);
 }
 
