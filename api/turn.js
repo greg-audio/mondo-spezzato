@@ -250,7 +250,7 @@ Rispondi SOLO con JSON valido:
   }
 }`;
 
-    const userMessage = `Turno #${turnNumber}. GEOGRAFIA REGIONE 20000x20000m (20x20 km): Capitale Luce a Nord (x:0, z:-7500), Capitale Ombra a Sud (x:0, z:+7500), Fiume Crepuscolo a z:0 con 3 ponti (x:-3000, x:0, x:+3000). Usa build_settlement e create_portal per colonizzare l intera regione tra -8500 e +8500! ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Preghiere dei mortali agli altari: ${JSON.stringify(prayers)}. Edifici/NPC già presenti (usa coordinate libere!): ${JSON.stringify(existingEntities)}. Stato attuale: ${JSON.stringify(world)}`;
+    const userMessage = `Turno #${turnNumber}. GEOGRAFIA REGIONE 20000x20000m (20x20 km): Capitale Luce a Nord (x:0, z:-7500), Capitale Ombra a Sud (x:0, z:+7500), Fiume Crepuscolo a z:0 con 3 ponti (x:-3000, x:0, x:+3000). Usa create_race_or_npc (definendo tutte le caratteristiche anatomiche: altezza_scala, corporatura, tratti_nativi, colore_pelle, abilita_passiva, debolezza, bonus_hp, bonus_mana), build_settlement e create_portal per colonizzare l intera regione tra -8500 e +8500! ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Preghiere dei mortali agli altari: ${JSON.stringify(prayers)}. Edifici/NPC già presenti (usa coordinate libere!): ${JSON.stringify(existingEntities)}. Stato attuale: ${JSON.stringify(world)}`;
 
     // 2. Esegue in cascata: Groq -> OpenRouter Free -> Gemini
     const { content: rawResponse, usedModel } = await generateWithFallback(

@@ -193,7 +193,7 @@ buildAltar(0, 25, false);
 function buildAvatarMesh(dna, labelText = '') {
   const group = new THREE.Group();
   const isArt = Boolean(dna.isArtifact);
-  const skinCol = isArt ? 0xc59b27 : 0xdcb896;
+  const skinCol = dna.colore_pelle ? new THREE.Color(dna.colore_pelle) : (isArt ? 0xc59b27 : 0xdcb896);
   const clothCol = isArt ? 0x3d311d : 0x261f36;
   const accentCol = new THREE.Color(dna.color || '#00ffff');
 
@@ -266,13 +266,23 @@ function buildAvatarMesh(dna, labelText = '') {
     beard.position.set(0, dna.beard === 'lunga' ? 1.72 : 1.86, 0.22);
     group.add(beard);
   }
-  if (dna.horns && dna.horns !== 'nessuna') {
+  if ((dna.horns && dna.horns !== 'nessuna') || dna.tratti_nativi === 'corna') {
     const hGeo = new THREE.ConeGeometry(0.065, 0.44, 8);
     const hMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, metalness: 0.7 });
     const lH = new THREE.Mesh(hGeo, hMat); lH.position.set(-0.18, 2.48, 0.04); lH.rotation.z = 0.25;
     const rH = new THREE.Mesh(hGeo, hMat); rH.position.set(0.18, 2.48, 0.04); rH.rotation.z = -0.25;
     group.add(lH, rH);
   }
+  if (dna.tratti_nativi === "ali_meccaniche") {
+    const wingGeo = new THREE.BoxGeometry(0.95, 0.45, 0.06);
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 });
+    const wL = new THREE.Mesh(wingGeo, wingMat); wL.position.set(-0.62, 1.52, -0.26); wL.rotation.y = 0.35;
+    const wR = new THREE.Mesh(wingGeo, wingMat); wR.position.set(0.62, 1.52, -0.26); wR.rotation.y = -0.35;
+    group.add(wL, wR);
+  }
+  const hScale = Number(dna.altezza_scala) || 1.0;
+  const bScale = Number(dna.corporatura) || 1.0;
+  group.scale.set(bScale, hScale, bScale);
   if (labelText) {
     const lbl = makeLabel(labelText, dna.color || '#ffd700');
     lbl.position.y = 2.95;
@@ -473,121 +483,26 @@ async function initGame() {
 
   const { data: races } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', world.id).eq('category', 'razza_giocabile');
   const sel = document.getElementById('race-select');
+  window._raceCatalog = window._raceCatalog || {}; const raceCatalog = window._raceCatalog;
   if (races && sel) {
     races.forEach(r => {
-      const opt = document.createElement('option');
-      opt.value = r.name + '|' + Boolean(r.rules?.is_artefatto);
-      opt.text = (r.rules?.is_artefatto ? '⚙️ ' : '✨ ') + r.name;
+      raceCatalog[r.name] = r.rules || {};
+      const opt = document.createElement("option");
+      opt.value = r.name + "|" + Boolean(r.rules?.is_artefatto);
+      opt.text = (r.rules?.is_artefatto ? "⚙️ " : "✨ ") + r.name + " (HP " + ((r.rules?.bonus_hp||0)>=0?"+":"") + (r.rules?.bonus_hp||0) + " | Mana " + ((r.rules?.bonus_mana||0)>=0?"+":"") + (r.rules?.bonus_mana||0) + ")";
       sel.appendChild(opt);
     });
-  }
-
-  supabaseClient.channel('world-live')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'world_entities' }, p => { if (p.new.world_id === world.id) renderEntity3D(p.new); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'avatars' }, p => {
-      const av = p.new;
-      if (!av || av.world_id !== world.id || av.user_id === myPlayerId) return;
-      if (!otherPlayers[av.user_id]) {
-        otherPlayers[av.user_id] = buildAvatarMesh(av.visual_dna || {}, 'Viandante');
-        scene.add(otherPlayers[av.user_id]);
+    sel.onchange = () => {
+      const rName = sel.value.split("|")[0];
+      const info = raceCatalog[rName];
+      const box = document.getElementById("race-details-box");
+      if (!box) return;
+      if (info) {
+        box.innerHTML = "<b>" + rName + "</b>: " + (info.descrizione || "") + "<br>✨ <b>Abilità:</b> " + (info.abilita_passiva || "-") + " | ⚠️ <b>Debolezza:</b> " + (info.debolezza || "-") + "<br>📏 Altezza: " + (info.altezza_scala||1) + "x | 💪 Corporatura: " + (info.corporatura||1) + "x | ❤️ HP: " + (100 + (info.bonus_hp||0)) + " | 💧 Mana: " + (100 + (info.bonus_mana||0));
+      } else {
+        box.innerText = "Razza base del Mondo Spezzato (HP 100 | Mana 100).";
       }
-      otherPlayers[av.user_id].position.set(av.pos_x || 0, 0, av.pos_z || 0);
-    }).subscribe();
-}
-
-// 5. MODALI, SALVATAGGIO AVATAR & PREGHIERE CON STORICO VISIBILE
-function closeModals() { document.querySelectorAll('.modal').forEach(m => m.classList.remove('active')); }
-
-async function openModal(id) {
-  closeModals();
-  document.getElementById(id).classList.add('active');
-  if (!currentWorld) return;
-
-  if (id === 'modal-pray') {
-    const { data } = await supabaseClient.from('player_prayers').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(6);
-    let hist = document.getElementById('prayers-history');
-    if (!hist) {
-      hist = document.createElement('div'); hist.id = 'prayers-history'; hist.style.marginTop = '12px';
-      document.getElementById('modal-pray').appendChild(hist);
-    }
-    hist.innerHTML = '<div style="font-size:12px;color:#d4af37;margin-bottom:6px;">📜 Ultime Preghiere agli Altari:</div>' +
-      (data?.length ? data.map(p => `<div class="card-item ${p.target_deity === 'dark' ? 'card-dark' : ''}"><b>${p.username}</b> (${p.processed ? '✅ Letta dalle IA' : '⏳ In attesa'}): "${p.prayer_text}"</div>`).join('') : '<div class="card-item">Nessuna preghiera ancora inviata.</div>');
-  }
-  if (id === 'modal-divine') {
-    const { data } = await supabaseClient.from('divine_logs').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(15);
-    document.getElementById('divine-logs-list').innerHTML = data?.length ? data.map(l => `<div class="card-item ${l.speaker === 'dark' ? 'card-dark' : ''}"><b>[Turno ${l.turn_number} - ${l.speaker.toUpperCase()}]</b>: ${l.message}</div>`).join('') : '<div class="card-item">Nessuna voce ancora udita.</div>';
-  }
-  if (id === 'modal-laws') {
-    const { data } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false });
-    document.getElementById('primitives-list').innerHTML = data?.length ? data.map(p => `<div class="card-item ${p.creator === 'dark' ? 'card-dark' : ''}"><b>${p.name}</b> <i>(${p.category})</i><br>${p.rules?.descrizione || ''}</div>`).join('') : '<div class="card-item">Nessuna legge ancora forgiata.</div>';
-  }
-  if (id === 'modal-book') {
-    const { data } = await supabaseClient.from('world_chapters').select('*').eq('world_id', currentWorld.id).order('chapter_number', { ascending: false });
-    document.getElementById('chapters-list').innerHTML = data?.length ? data.map(c => `<div class="card-item"><h3 style="color:#ffd700;margin-bottom:4px;">${c.title}</h3><p>${c.content}</p></div>`).join('') : '<div class="card-item">Il Libro del Mondo verrà scritto domenica sera (o con ?force_chapter=true).</div>';
-  }
-}
-
-async function saveAvatarDNA() {
-  const [raceName, isArt] = document.getElementById('race-select').value.split('|');
-  const newNick = document.getElementById('nick-input').value.trim();
-  if (newNick) {
-    myUsername = newNick;
-    localStorage.setItem('ms_username', myUsername);
-    document.getElementById('player-name').innerText = myUsername;
-  }
-
-  myDNA = {
-    race: raceName,
-    hair: document.getElementById('hair-select').value,
-    beard: document.getElementById('beard-select').value,
-    horns: document.getElementById('horns-select').value,
-    color: document.getElementById('color-select').value,
-    isArtifact: isArt === 'true'
-  };
-  localStorage.setItem('ms_dna', JSON.stringify(myDNA));
-
-  const oldPos = myAvatarMesh.position.clone();
-  scene.remove(myAvatarMesh);
-  myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
-  myAvatarMesh.position.copy(oldPos);
-  scene.add(myAvatarMesh);
-
-  if (currentWorld) {
-    await supabaseClient.from('profiles').upsert({ id: myPlayerId, username: myUsername });
-    const { error } = await supabaseClient.from('avatars').upsert({
-      user_id: myPlayerId, world_id: currentWorld.id,
-      race_name: raceName, is_artifact_race: myDNA.isArtifact, visual_dna: myDNA
-    });
-    if (error) alert('Nota DB Avatar: ' + error.message);
-  }
-  closeModals();
-}
-
-async function sendPrayer() {
-  const target = document.getElementById('prayer-target').value;
-  const text = document.getElementById('prayer-text').value.trim();
-  if (!text || !currentWorld) return;
-
-  const { error } = await supabaseClient.from('player_prayers').insert({
-    world_id: currentWorld.id, user_id: myPlayerId,
-    username: myUsername, target_deity: target, prayer_text: text
-  });
-  if (error) {
-    alert('Errore invio preghiera (esegui lo script SQL permessi su Supabase): ' + error.message);
-    return;
-  }
-  document.getElementById('prayer-text').value = '';
-  openModal('modal-pray'); // Ricarica subito la lista preghiere mostrando la tua!
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-  updateMovement();
-  animatedEntities.forEach(a => {
-    if (a.rotX) a.mesh.rotation.x += a.rotX;
-    if (a.rotY) a.mesh.rotation.y += a.rotY;
-    if (a.rotZ) a.mesh.rotation.z += a.rotZ;
-    if (a.customTick) { try { a.customTick(Date.now() * 0.001); } catch (e) {} }
+    };
   });
   renderer.render(scene, camera);
 }
