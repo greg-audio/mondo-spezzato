@@ -8,84 +8,85 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
     body { overflow: hidden; background: #120d1d; color: #f5e6c8; }
     #canvas-container { position: fixed; inset: 0; z-index: 1; }
-    
-    /* HUD Minimalista */
     .hud-top {
-      position: fixed; top: 15px; left: 15px; right: 15px; z-index: 10;
-      display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 10;
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; pointer-events: none;
     }
     .panel {
-      background: rgba(20, 15, 30, 0.85); border: 1px solid #b8860b;
-      padding: 10px 16px; border-radius: 8px; pointer-events: auto;
+      background: rgba(20, 15, 30, 0.88); border: 1px solid #b8860b;
+      padding: 8px 14px; border-radius: 8px; pointer-events: auto;
       box-shadow: 0 4px 15px rgba(0,0,0,0.6);
     }
-    .bars { display: flex; gap: 12px; margin-top: 6px; font-size: 12px; }
+    .bars { display: flex; gap: 10px; margin-top: 4px; font-size: 12px; }
     .bar-hp { color: #ff6b6b; font-weight: bold; }
     .bar-mana { color: #4dabf7; font-weight: bold; }
-
-    /* Pulsanti Azione */
+    .nav-btns { display: flex; flex-wrap: wrap; gap: 6px; }
     .hud-bottom {
-      position: fixed; bottom: 20px; left: 20px; right: 20px; z-index: 10;
+      position: fixed; bottom: 15px; left: 15px; right: 15px; z-index: 10;
       display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
     }
     button {
       background: linear-gradient(135deg, #b8860b, #8b6508); color: #fff;
-      border: 1px solid #ffd700; padding: 10px 16px; border-radius: 6px;
-      cursor: pointer; font-weight: bold; pointer-events: auto; transition: 0.2s;
+      border: 1px solid #ffd700; padding: 8px 12px; border-radius: 6px;
+      cursor: pointer; font-weight: bold; font-size: 12px; pointer-events: auto; transition: 0.2s;
     }
-    button:hover { transform: scale(1.05); filter: brightness(1.15); }
-
-    /* Finestre Modali (Divinità & Creatore Avatar) */
+    button:hover { filter: brightness(1.15); }
     .modal {
       display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      width: 90%; max-width: 480px; max-height: 80vh; overflow-y: auto;
-      background: rgba(18, 13, 28, 0.96); border: 2px solid #d4af37;
-      border-radius: 12px; padding: 20px; z-index: 20;
+      width: 92%; max-width: 520px; max-height: 82vh; overflow-y: auto;
+      background: rgba(16, 11, 26, 0.97); border: 2px solid #d4af37;
+      border-radius: 12px; padding: 18px; z-index: 20;
     }
     .modal.active { display: block; }
-    .modal h2 { color: #ffd700; margin-bottom: 12px; font-size: 18px; border-bottom: 1px solid #554422; padding-bottom: 6px; }
-    .form-group { margin-bottom: 12px; }
-    .form-group label { display: block; font-size: 13px; margin-bottom: 4px; color: #d4af37; }
-    select, input {
+    .modal h2 { color: #ffd700; margin-bottom: 10px; font-size: 17px; border-bottom: 1px solid #554422; padding-bottom: 6px; }
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 12px; margin-bottom: 4px; color: #d4af37; }
+    select, input, textarea {
       width: 100%; padding: 8px; background: #221a33; color: #fff;
-      border: 1px solid #8b6508; border-radius: 5px;
+      border: 1px solid #8b6508; border-radius: 5px; font-size: 13px;
     }
-    .log-box { background: #161024; padding: 10px; border-radius: 6px; margin-bottom: 8px; border-left: 3px solid #d4af37; font-size: 13px; }
-    .controls-hint { font-size: 12px; opacity: 0.8; }
+    .card-item { background: #1a132b; padding: 10px; border-radius: 6px; margin-bottom: 8px; border-left: 3px solid #d4af37; font-size: 13px; line-height: 1.45; }
+    .card-dark { border-left-color: #9b30ff; }
+    .close-btn { background: #444; border-color: #888; margin-top: 10px; }
   </style>
-  <!-- Librerie 3D e Supabase via CDN (Zero installazioni) -->
   <script src="https://cloudflare.com"></script>
   <script src="https://jsdelivr.net"></script>
 </head>
 <body>
   <div id="canvas-container"></div>
 
-  <!-- Barra Superiore -->
   <div class="hud-top">
     <div class="panel">
-      <div id="world-title" style="font-weight:bold; color:#ffd700;">⚙️ Il Vuoto Primordiale</div>
+      <div id="world-title" style="font-weight:bold; color:#ffd700; font-size:14px;">⚙️ Il Vuoto Primordiale</div>
+      <div id="deities-subtitle" style="font-size:11px; color:#cbb89d;">Luce vs Ombra</div>
       <div class="bars">
         <span id="player-name">Viandante</span>
-        <span class="bar-hp">❤️ Vita: <span id="hp-val">100</span></span>
-        <span class="bar-mana">💧 Mana: <span id="mana-val">100</span></span>
+        <span class="bar-hp">❤️ <span id="hp-val">100</span></span>
+        <span class="bar-mana">💧 <span id="mana-val">100</span></span>
       </div>
     </div>
-    <div class="panel" style="display:flex; gap:8px;">
-      <button onclick="toggleModal('modal-avatar')">🎭 Avatar</button>
-      <button onclick="toggleModal('modal-divine')">🔮 Cronache & Altari</button>
+    <div class="panel nav-btns">
+      <button onclick="openModal('modal-avatar')">🎭 Avatar</button>
+      <button onclick="openModal('modal-pray')">🙏 Prega</button>
+      <button onclick="openModal('modal-divine')">🔮 Voci</button>
+      <button onclick="openModal('modal-laws')">⚡ Leggi & Mana</button>
+      <button onclick="openModal('modal-book')">📖 Libro</button>
     </div>
   </div>
 
-  <!-- Barra Inferiore -->
   <div class="hud-bottom">
-    <div class="panel controls-hint">
-      🎮 PC: <b>W A S D</b> o Frecce per muoverti | 📱 Mobile: Tocca e trascina
+    <div class="panel" style="font-size:11px; opacity:0.85;">
+      🎮 PC: <b>W A S D</b> / Frecce | 📱 Touch: Trascina per camminare
     </div>
   </div>
 
-  <!-- Modale Creatore Avatar Steampunk -->
+  <!-- 1. Creatore Avatar -->
   <div id="modal-avatar" class="modal">
     <h2>🎭 Plasma la Tua Anima & DNA Visivo</h2>
+    <div class="form-group">
+      <label>Nickname nel Mondo</label>
+      <input type="text" id="nick-input" placeholder="Il tuo nome..." />
+    </div>
     <div class="form-group">
       <label>Razza (Organica o Artefatto)</label>
       <select id="race-select">
@@ -99,45 +100,74 @@
       </select>
     </div>
     <div class="form-group">
-      <label>Stile Capelli / Telaio</label>
+      <label>Capelli / Telaio</label>
       <select id="hair-select">
         <option value="corti">Corti / Ottone Lucido</option>
         <option value="lunghi">Chioma Fluente / Rame Antico</option>
-        <option value="trecce">Trecce / Ferro Runico</option>
         <option value="rasati">Rasati / Ossidiana</option>
       </select>
     </div>
     <div class="form-group">
       <label>Barba / Finitura Maschera</label>
       <select id="beard-select">
-        <option value="nessuna">Nessuna / Maschera Liscia</option>
+        <option value="nessuna">Nessuna / Liscia</option>
         <option value="corta">Barba Corta / Visore a Lente</option>
-        <option value="lunga">Barba Intrecciata / Caldaia Frontale</option>
+        <option value="lunga">Barba Intrecciata / Caldaia</option>
       </select>
     </div>
     <div class="form-group">
-      <label>Corna / Antenne Runiche</label>
+      <label>Corna / Bobine</label>
       <select id="horns-select">
         <option value="nessuna">Nessuna</option>
-        <option value="punte">Piccole Punte / Valvole</option>
-        <option value="ariete">Corna Ricurve / Bobine Tesla</option>
+        <option value="punte">Punte / Valvole a Vapore</option>
       </select>
     </div>
     <div class="form-group">
       <label>Colore Capelli / Nucleo Energetico</label>
       <input type="color" id="color-select" value="#00ffff" />
     </div>
-    <div style="display:flex; gap:10px;">
-      <button onclick="saveAvatarDNA()">💾 Salva Aspetto</button>
-      <button style="background:#444; border-color:#888;" onclick="toggleModal('modal-avatar')">Chiudi</button>
-    </div>
+    <button onclick="saveAvatarDNA()">💾 Salva Aspetto</button>
+    <button class="close-btn" onclick="closeModals()">Chiudi</button>
   </div>
 
-  <!-- Modale Cronache delle Due Divinità -->
+  <!-- 2. Altare delle Preghiere -->
+  <div id="modal-pray" class="modal">
+    <h2>🙏 Sussurra agli Altari Divini</h2>
+    <p style="font-size:12px; margin-bottom:10px; color:#cbb89d;">Le due Divinità IA leggono le preghiere dei mortali prima di forgiare il prossimo turno.</p>
+    <div class="form-group">
+      <label>A quale Altare ti rivolgi?</label>
+      <select id="prayer-target">
+        <option value="light">☀️ Altare della Luce (Ordine & Aether-Punk)</option>
+        <option value="dark">🌑 Monolite dell'Ombra (Abisso & Iron-Abyss)</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>La tua Preghiera, Richiesta o Offerta</label>
+      <textarea id="prayer-text" rows="3" placeholder="Chiedi una legge magica, un ponte, una benedizione o giura fedeltà..."></textarea>
+    </div>
+    <button onclick="sendPrayer()">🔥 Invia all'Altare</button>
+    <button class="close-btn" onclick="closeModals()">Chiudi</button>
+  </div>
+
+  <!-- 3. Voci delle Divinità -->
   <div id="modal-divine" class="modal">
-    <h2>🔮 Le Voci delle Due Divinità & L'Epica</h2>
-    <div id="divine-logs-list">Caricamento cronache dal Vuoto...</div>
-    <button style="background:#444; border-color:#888; margin-top:10px;" onclick="toggleModal('modal-divine')">Chiudi</button>
+    <h2>🔮 Le Voci delle Due Divinità</h2>
+    <div id="divine-logs-list">Caricamento...</div>
+    <button class="close-btn" onclick="closeModals()">Chiudi</button>
+  </div>
+
+  <!-- 4. Tavole delle Primitive & Leggi del Mana -->
+  <div id="modal-laws" class="modal">
+    <h2>⚡ Tavole della Genesi, Mana & Elementi</h2>
+    <div id="primitives-list">Caricamento leggi del mondo...</div>
+    <button class="close-btn" onclick="closeModals()">Chiudi</button>
+  </div>
+
+  <!-- 5. Il Libro del Mondo (Romanzo KDP) -->
+  <div id="modal-book" class="modal">
+    <h2>📖 Il Libro del Mondo (Cronache dell'Era)</h2>
+    <div id="chapters-list">Caricamento capitoli...</div>
+    <button class="close-btn" onclick="closeModals()">Chiudi</button>
   </div>
 
   <script src="world.js"></script>

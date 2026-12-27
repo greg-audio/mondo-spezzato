@@ -1,54 +1,49 @@
-const SUPABASE_URL = 'https://enjqvmvydhzyrjkxazfn.supabase.co';
+const SUPABASE_URL = 'https://' + 'enjqvmvydhzyrjkxazfn' + '.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_QLIgu_drujSyC3pbmEKyCw_ie-kLrdS';
-
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let currentUser = null;
 let currentWorld = null;
+let myUsername = 'Viandante_' + Math.floor(1000 + Math.random() * 9000);
 let myAvatarMesh = null;
 let myDNA = { hair: 'corti', beard: 'nessuna', horns: 'nessuna', color: '#00ffff', isArtifact: false };
+const otherPlayers = {};
 
-// --- 1. INIZIALIZZAZIONE SCENA 3D STEAMPUNK (THREE.JS) ---
+// 1. SCENA 3D STEAMPUNK
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1226); // Atmosfera Eterno Crepuscolo
-scene.fog = new THREE.FogExp2(0x1a1226, 0.015);
+scene.background = new THREE.Color(0x1a1226);
+scene.fog = new THREE.FogExp2(0x1a1226, 0.014);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
-camera.position.set(0, 12, 18);
-
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 container.appendChild(renderer.domElement);
 
-// Luci ambientali (Luce dorata a Nord, Luce violacea a Sud)
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
-scene.add(ambientLight);
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const lightGlow = new THREE.PointLight(0xffd700, 2.2, 70);
+lightGlow.position.set(0, 8, -25);
+scene.add(lightGlow);
 
-const lightDeityGlow = new THREE.PointLight(0xffd700, 2, 60);
-lightDeityGlow.position.set(0, 8, -25);
-scene.add(lightDeityGlow);
+const darkGlow = new THREE.PointLight(0x9b30ff, 2.2, 70);
+darkGlow.position.set(0, 8, 25);
+scene.add(darkGlow);
 
-const darkDeityGlow = new THREE.PointLight(0x9b30ff, 2, 60);
-darkDeityGlow.position.set(0, 8, 25);
-scene.add(darkDeityGlow);
-
-// Terreno Base (Il Vuoto Primordiale)
-const groundGeo = new THREE.PlaneGeometry(120, 120);
-const groundMat = new THREE.MeshStandardMaterial({ color: 0x262130, roughness: 0.8 });
-const ground = new THREE.Mesh(groundGeo, groundMat);
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(140, 140),
+  new THREE.MeshStandardMaterial({ color: 0x262130, roughness: 0.85 })
+);
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
-// Il Ruscello / Fiume Centrale
-const riverGeo = new THREE.PlaneGeometry(120, 4);
-const riverMat = new THREE.MeshStandardMaterial({ color: 0x1e90ff, emissive: 0x003366, roughness: 0.2 });
-const river = new THREE.Mesh(riverGeo, riverMat);
+const river = new THREE.Mesh(
+  new THREE.PlaneGeometry(140, 4),
+  new THREE.MeshStandardMaterial({ color: 0x1e90ff, emissive: 0x003366, roughness: 0.2 })
+);
 river.rotation.x = -Math.PI / 2;
 river.position.y = 0.05;
 scene.add(river);
 
-// Ponte di Ottone sul Ruscello
 const bridge = new THREE.Mesh(
   new THREE.BoxGeometry(5, 0.4, 6),
   new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.7, roughness: 0.3 })
@@ -56,7 +51,6 @@ const bridge = new THREE.Mesh(
 bridge.position.set(0, 0.2, 0);
 scene.add(bridge);
 
-// Altare della Luce (Nord: z = -25)
 const lightAltar = new THREE.Mesh(
   new THREE.CylinderGeometry(2, 3, 5, 8),
   new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0x554400 })
@@ -64,7 +58,6 @@ const lightAltar = new THREE.Mesh(
 lightAltar.position.set(0, 2.5, -25);
 scene.add(lightAltar);
 
-// Monolite dell'Ombra (Sud: z = 25)
 const darkAltar = new THREE.Mesh(
   new THREE.ConeGeometry(2.5, 6, 4),
   new THREE.MeshStandardMaterial({ color: 0x111118, emissive: 0x330066 })
@@ -72,12 +65,10 @@ const darkAltar = new THREE.Mesh(
 darkAltar.position.set(0, 3, 25);
 scene.add(darkAltar);
 
-// --- 2. COSTRUZIONE MODULARE AVATAR (DNA VISIVO) ---
+// 2. AVATAR MODULARE
 function buildAvatarMesh(dna) {
   const group = new THREE.Group();
   const bodyColor = dna.isArtifact ? 0xb8860b : 0xd2a679;
-  
-  // Busto
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(0.9, 1.2, 0.5),
     new THREE.MeshStandardMaterial({ color: bodyColor, metalness: dna.isArtifact ? 0.8 : 0.1 })
@@ -85,17 +76,15 @@ function buildAvatarMesh(dna) {
   body.position.y = 1.1;
   group.add(body);
 
-  // Nucleo Energetico (se Razza Artefatto)
   if (dna.isArtifact) {
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(0.18, 8, 8),
-      new THREE.MeshBasicMaterial({ color: dna.color })
+      new THREE.MeshBasicMaterial({ color: dna.color || '#00ffff' })
     );
     core.position.set(0, 1.2, 0.28);
     group.add(core);
   }
 
-  // Testa
   const head = new THREE.Mesh(
     new THREE.BoxGeometry(0.65, 0.65, 0.65),
     new THREE.MeshStandardMaterial({ color: bodyColor })
@@ -103,39 +92,33 @@ function buildAvatarMesh(dna) {
   head.position.y = 2.05;
   group.add(head);
 
-  // Capelli / Cresta
-  if (dna.hair !== 'rasati') {
-    const hairHeight = dna.hair === 'lunghi' ? 0.9 : 0.25;
+  if (dna.hair && dna.hair !== 'rasati') {
+    const hairH = dna.hair === 'lunghi' ? 0.9 : 0.25;
     const hair = new THREE.Mesh(
-      new THREE.BoxGeometry(0.7, hairHeight, 0.7),
-      new THREE.MeshStandardMaterial({ color: dna.color })
+      new THREE.BoxGeometry(0.7, hairH, 0.7),
+      new THREE.MeshStandardMaterial({ color: dna.color || '#d4af37' })
     );
     hair.position.set(0, dna.hair === 'lunghi' ? 2.0 : 2.45, -0.05);
     group.add(hair);
   }
 
-  // Barba
-  if (dna.beard !== 'nessuna') {
+  if (dna.beard && dna.beard !== 'nessuna') {
     const beardH = dna.beard === 'lunga' ? 0.6 : 0.25;
     const beard = new THREE.Mesh(
       new THREE.BoxGeometry(0.5, beardH, 0.2),
-      new THREE.MeshStandardMaterial({ color: dna.color })
+      new THREE.MeshStandardMaterial({ color: dna.color || '#d4af37' })
     );
     beard.position.set(0, 1.75, 0.32);
     group.add(beard);
   }
 
-  // Corna / Bobine
-  if (dna.horns !== 'nessuna') {
+  if (dna.horns && dna.horns !== 'nessuna') {
     const hornGeo = new THREE.ConeGeometry(0.1, 0.5, 6);
     const hornMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
-    const leftHorn = new THREE.Mesh(hornGeo, hornMat);
-    leftHorn.position.set(-0.25, 2.55, 0);
-    const rightHorn = new THREE.Mesh(hornGeo, hornMat);
-    rightHorn.position.set(0.25, 2.55, 0);
-    group.add(leftHorn, rightHorn);
+    const lH = new THREE.Mesh(hornGeo, hornMat); lH.position.set(-0.25, 2.55, 0);
+    const rH = new THREE.Mesh(hornGeo, hornMat); rH.position.set(0.25, 2.55, 0);
+    group.add(lH, rH);
   }
-
   return group;
 }
 
@@ -143,96 +126,157 @@ myAvatarMesh = buildAvatarMesh(myDNA);
 myAvatarMesh.position.set(0, 0, 4);
 scene.add(myAvatarMesh);
 
-// --- 3. MOVIMENTO PC & TOUCH ---
+// 3. MOVIMENTO & SINCRONIZZAZIONE MULTIPLAYER
 const keys = {};
-window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+window.addEventListener('keydown', e => {
+  if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  keys[e.key.toLowerCase()] = true;
+});
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 
-// Supporto Touch base per Smartphone
-let touchStartX = 0, touchStartY = 0;
-window.addEventListener('touchstart', e => {
-  touchStartX = e.touches[0].clientX;
-  touchStartY = e.touches[0].clientY;
-});
+let touchX = 0, touchY = 0, lastSync = 0;
+window.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; });
 window.addEventListener('touchmove', e => {
-  const dx = e.touches[0].clientX - touchStartX;
-  const dy = e.touches[0].clientY - touchStartY;
-  myAvatarMesh.position.x += dx * 0.002;
-  myAvatarMesh.position.z += dy * 0.002;
+  myAvatarMesh.position.x += (e.touches[0].clientX - touchX) * 0.002;
+  myAvatarMesh.position.z += (e.touches[0].clientY - touchY) * 0.002;
 });
 
 function updateMovement() {
-  const speed = 0.15;
-  if (keys['w'] || keys['arrowup']) myAvatarMesh.position.z -= speed;
-  if (keys['s'] || keys['arrowdown']) myAvatarMesh.position.z += speed;
-  if (keys['a'] || keys['arrowleft']) myAvatarMesh.position.x -= speed;
-  if (keys['d'] || keys['arrowright']) myAvatarMesh.position.x += speed;
+  const speed = 0.16;
+  let moved = false;
+  if (keys['w'] || keys['arrowup']) { myAvatarMesh.position.z -= speed; moved = true; }
+  if (keys['s'] || keys['arrowdown']) { myAvatarMesh.position.z += speed; moved = true; }
+  if (keys['a'] || keys['arrowleft']) { myAvatarMesh.position.x -= speed; moved = true; }
+  if (keys['d'] || keys['arrowright']) { myAvatarMesh.position.x += speed; moved = true; }
 
-  // La telecamera segue l'avatar
   camera.position.x = myAvatarMesh.position.x;
   camera.position.z = myAvatarMesh.position.z + 14;
+  camera.position.y = 11;
   camera.lookAt(myAvatarMesh.position.x, 1.5, myAvatarMesh.position.z);
+
+  if (moved && currentUser && currentWorld && Date.now() - lastSync > 1200) {
+    lastSync = Date.now();
+    supabaseClient.from('avatars').upsert({
+      user_id: currentUser.id,
+      world_id: currentWorld.id,
+      pos_x: myAvatarMesh.position.x,
+      pos_z: myAvatarMesh.position.z,
+      visual_dna: myDNA
+    });
+  }
 }
 
-// --- 4. CONNESSIONE A SUPABASE (INGRESSO ISTANTANEO) ---
+// 4. CARICAMENTO DATI DA SUPABASE
 async function initGame() {
   const { data: world } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
   if (world) {
     currentWorld = world;
     document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
+    document.getElementById('deities-subtitle').innerText = `☀️ ${world.deity_light_name} vs 🌑 ${world.deity_dark_name}`;
   }
 
-  // Login anonimo istantaneo
   const { data: authData } = await supabaseClient.auth.signInAnonymously();
   if (authData?.user) {
     currentUser = authData.user;
-    const randomName = 'Viandante_' + Math.floor(1000 + Math.random() * 9000);
-    document.getElementById('player-name').innerText = randomName;
-    await supabaseClient.from('profiles').upsert({ id: currentUser.id, username: randomName });
+    document.getElementById('player-name').innerText = myUsername;
+    document.getElementById('nick-input').value = myUsername;
+    await supabaseClient.from('profiles').upsert({ id: currentUser.id, username: myUsername });
   }
 
   loadWorldEntities();
-  loadDivineLogs();
+  loadOtherPlayers();
+  setupRealtime();
 }
 
-// Disegna gli oggetti creati dalle Divinità IA dal Database
+function renderEntity3D(ent) {
+  const color = ent.visual_params?.color || '#d4af37';
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(ent.visual_params?.w || 2, ent.visual_params?.h || 3, ent.visual_params?.d || 2),
+    new THREE.MeshStandardMaterial({ color })
+  );
+  mesh.position.set(ent.pos_x, (ent.visual_params?.h || 3) / 2, ent.pos_z);
+  scene.add(mesh);
+}
+
 async function loadWorldEntities() {
   if (!currentWorld) return;
-  const { data: entities } = await supabaseClient.from('world_entities').select('*').eq('world_id', currentWorld.id);
-  if (!entities) return;
+  const { data } = await supabaseClient.from('world_entities').select('*').eq('world_id', currentWorld.id);
+  if (data) data.forEach(renderEntity3D);
+}
 
-  entities.forEach(ent => {
-    const color = ent.visual_params?.color || '#d4af37';
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(ent.visual_params?.w || 2, ent.visual_params?.h || 3, ent.visual_params?.d || 2),
-      new THREE.MeshStandardMaterial({ color })
-    );
-    mesh.position.set(ent.pos_x, (ent.visual_params?.h || 3) / 2, ent.pos_z);
-    scene.add(mesh);
+async function loadOtherPlayers() {
+  if (!currentWorld || !currentUser) return;
+  const { data } = await supabaseClient.from('avatars').select('*').eq('world_id', currentWorld.id);
+  if (!data) return;
+  data.forEach(av => {
+    if (av.user_id === currentUser.id) return;
+    if (!otherPlayers[av.user_id]) {
+      otherPlayers[av.user_id] = buildAvatarMesh(av.visual_dna || {});
+      scene.add(otherPlayers[av.user_id]);
+    }
+    otherPlayers[av.user_id].position.set(av.pos_x || 0, 0, av.pos_z || 0);
   });
 }
 
-// Legge le Cronache delle Divinità
-async function loadDivineLogs() {
+function setupRealtime() {
   if (!currentWorld) return;
-  const { data: logs } = await supabaseClient
-    .from('divine_logs')
-    .select('*')
-    .eq('world_id', currentWorld.id)
-    .order('created_at', { ascending: false })
-    .limit(10);
-
-  const box = document.getElementById('divine-logs-list');
-  if (!logs || logs.length === 0) {
-    box.innerHTML = '<div class="log-box">Il Vuoto è ancora silenzioso. Le due Divinità stanno per risvegliarsi per il Primo Turno di Genesi...</div>';
-    return;
-  }
-  box.innerHTML = logs.map(l => `<div class="log-box"><b>[${l.speaker.toUpperCase()}]</b>: ${l.message}</div>`).join('');
+  supabaseClient.channel('world-live')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'world_entities' }, payload => {
+      if (payload.new.world_id === currentWorld.id) renderEntity3D(payload.new);
+    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'avatars' }, payload => {
+      const av = payload.new;
+      if (!av || av.world_id !== currentWorld.id || av.user_id === currentUser?.id) return;
+      if (!otherPlayers[av.user_id]) {
+        otherPlayers[av.user_id] = buildAvatarMesh(av.visual_dna || {});
+        scene.add(otherPlayers[av.user_id]);
+      }
+      otherPlayers[av.user_id].position.set(av.pos_x || 0, 0, av.pos_z || 0);
+    })
+    .subscribe();
 }
 
-// Salva DNA Avatar nel Database e aggiorna il modello 3D
+// 5. MODALI & INTERAZIONI GIOCATORE
+function closeModals() {
+  document.querySelectorAll('.modal').forEach(m => m.classList.remove('active'));
+}
+
+async function openModal(id) {
+  closeModals();
+  document.getElementById(id).classList.add('active');
+  if (!currentWorld) return;
+
+  if (id === 'modal-divine') {
+    const { data } = await supabaseClient.from('divine_logs').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(12);
+    document.getElementById('divine-logs-list').innerHTML = data?.length
+      ? data.map(l => `<div class="card-item ${l.speaker === 'dark' ? 'card-dark' : ''}"><b>[Turno ${l.turn_number} - ${l.speaker.toUpperCase()}]</b>: ${l.message}</div>`).join('')
+      : '<div class="card-item">Nessuna voce ancora udita.</div>';
+  }
+
+  if (id === 'modal-laws') {
+    const { data } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false });
+    document.getElementById('primitives-list').innerHTML = data?.length
+      ? data.map(p => `<div class="card-item ${p.creator === 'dark' ? 'card-dark' : ''}"><b>${p.name}</b> <i>(${p.category})</i><br>${p.rules?.descrizione || ''}</div>`).join('')
+      : '<div class="card-item">Le Divinità non hanno ancora forgiato Primitive.</div>';
+  }
+
+  if (id === 'modal-book') {
+    const { data } = await supabaseClient.from('world_chapters').select('*').eq('world_id', currentWorld.id).order('chapter_number', { ascending: false });
+    document.getElementById('chapters-list').innerHTML = data?.length
+      ? data.map(c => `<div class="card-item"><h3 style="color:#ffd700; margin-bottom:4px;">${c.title}</h3><p>${c.content}</p></div>`).join('')
+      : '<div class="card-item">Il Libro del Mondo è ancora bianco.</div>';
+  }
+}
+
 async function saveAvatarDNA() {
   const [raceName, isArt] = document.getElementById('race-select').value.split('|');
+  const newNick = document.getElementById('nick-input').value.trim();
+  if (newNick) {
+    myUsername = newNick;
+    document.getElementById('player-name').innerText = myUsername;
+    if (currentUser) await supabaseClient.from('profiles').upsert({ id: currentUser.id, username: myUsername });
+  }
+
   myDNA = {
     hair: document.getElementById('hair-select').value,
     beard: document.getElementById('beard-select').value,
@@ -256,11 +300,24 @@ async function saveAvatarDNA() {
       visual_dna: myDNA
     });
   }
-  toggleModal('modal-avatar');
+  closeModals();
 }
 
-function toggleModal(id) {
-  document.getElementById(id).classList.toggle('active');
+async function sendPrayer() {
+  const target = document.getElementById('prayer-target').value;
+  const text = document.getElementById('prayer-text').value.trim();
+  if (!text || !currentWorld) return;
+
+  await supabaseClient.from('player_prayers').insert({
+    world_id: currentWorld.id,
+    user_id: currentUser?.id || null,
+    username: myUsername,
+    target_deity: target,
+    prayer_text: text
+  });
+  document.getElementById('prayer-text').value = '';
+  alert('La tua preghiera è salita all\'Altare! Le Divinità la leggeranno nel prossimo turno.');
+  closeModals();
 }
 
 function animate() {
