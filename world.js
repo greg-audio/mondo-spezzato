@@ -7,73 +7,59 @@ let myPlayerId = localStorage.getItem('ms_player_id') || crypto.randomUUID();
 localStorage.setItem('ms_player_id', myPlayerId);
 let myUsername = localStorage.getItem('ms_username') || ('Viandante_' + Math.floor(1000 + Math.random() * 9000));
 let myDNA = JSON.parse(localStorage.getItem('ms_dna') || '{"race":"Umano","hair":"corti","beard":"nessuna","horns":"nessuna","color":"#00ffff","isArtifact":false}');
+window._raceCatalog = {};
 
 let myAvatarMesh = null;
 const otherPlayers = {};
-const colliders = []; // Lista ostacoli solidi {x, z, r}
+const colliders = [];
 const animatedEntities = [];
 
-// 1. SCENA 3D STEAMPUNK AVANZATA
+// 1. SCENA 3D & ILLUMINAZIONE
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x130d1f);
-scene.fog = new THREE.FogExp2(0x130d1f, 0.011);
+scene.background = new THREE.Color(0x161024);
+scene.fog = new THREE.FogExp2(0x161024, 0.00085);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3200);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3500);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
 container.appendChild(renderer.domElement);
 
-// Luci ambientali e direzionali
-scene.add(new THREE.HemisphereLight(0xffeeb1, 0x221638, 0.85));
-const dirLight = new THREE.DirectionalLight(0xfff0d4, 0.9);
-dirLight.position.set(20, 45, -20);
-scene.add(dirLight);
+scene.add(new THREE.HemisphereLight(0xfff2cc, 0x261a3d, 0.95));
+const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.0);
+sunLight.position.set(120, 260, -180);
+scene.add(sunLight);
 
-const lightGlow = new THREE.PointLight(0xffd700, 2.5, 80);
-lightGlow.position.set(0, 10, -25);
+const lightGlow = new THREE.PointLight(0xffd700, 3.0, 900);
+lightGlow.position.set(0, 35, -7500);
 scene.add(lightGlow);
 
-const darkGlow = new THREE.PointLight(0x9b30ff, 2.5, 80);
-darkGlow.position.set(0, 10, 25);
+const darkGlow = new THREE.PointLight(0x9b30ff, 3.0, 900);
+darkGlow.position.set(0, 35, 7500);
 scene.add(darkGlow);
 
-// Texture procedurale terreno pietroso/steampunk
-function createGroundTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#241e2e';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1200; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,215,0,0.04)' : 'rgba(0,0,0,0.18)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
-  }
-  ctx.strokeStyle = 'rgba(184,134,11,0.12)';
-  ctx.strokeRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(36, 36);
-  return tex;
-}
+// Stelle
+const starGeo = new THREE.BufferGeometry();
+const starPos = [];
+for (let i = 0; i < 800; i++) starPos.push((Math.random() - 0.5) * 4000, 80 + Math.random() * 350, (Math.random() - 0.5) * 4000);
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffeedd, size: 1.5 })));
 
-// Funzione topografica regionale (6000x6000m): valli, colline, montagne a Nord e Sud, pianura lungo il fiume
-// Topografia 20x20km con Mari (Ovest/Est), Grande Fiume (z=0), 2 Affluenti e 3 Laghi
+// 2. TOPOGRAFIA 20x20 KM (TERRAFERMA CONTINUA + MARI ESTERNI + FIUME CENTRALE + AFFLUENTI + LAGHI)
 function getWaterDepth(x, z) {
-  // Mare a Ovest (x < -6500) e Mare a Est (x > +6500)
-  if (Math.abs(x) > 6500) return Math.min(25, (Math.abs(x) - 6500) * 0.04);
-  // Grande Fiume Principale (largo 90m: z tra -45 e +45)
-  if (Math.abs(z) < 45) return 6 * (1 - Math.abs(z) / 45);
-  // Affluente Nord-Ovest (x ~ -2200, z < 0)
-  if (z < 0 && Math.abs(x + 2200 - Math.sin(z * 0.002) * 180) < 22) return 4;
-  // Affluente Sud-Est (x ~ +2200, z > 0)
-  if (z > 0 && Math.abs(x - 2200 - Math.sin(z * 0.002) * 180) < 22) return 4;
-  // 3 Laghi: Lago Solare (2800, -3500), Lago dell'Abisso (-2800, 3500), Specchio Crepuscolo (1400, 350)
-  const lakes = [[2800, -3500, 380], [-2800, 3500, 380], [1400, 350, 220]];
+  // Mari costieri solo oltre +-6800m
+  if (Math.abs(x) > 6800 || Math.abs(z) > 9200) return 14;
+  // Grande Fiume Principale (largo 80m: z tra -40 e +40)
+  if (Math.abs(z) < 40) return 6 * (1 - Math.abs(z) / 40);
+  // Fiume Affluente Nord-Ovest (scende da -7000 a 0 lungo x ~ -1800)
+  if (z < 0 && z > -7000 && Math.abs(x + 1800 - Math.sin(z * 0.0015) * 160) < 20) return 4;
+  // Fiume Affluente Sud-Est (risale da +7000 a 0 lungo x ~ +1800)
+  if (z > 0 && z < 7000 && Math.abs(x - 1800 - Math.sin(z * 0.0015) * 160) < 20) return 4;
+  // 3 Laghi interni ben definiti
+  const lakes = [[2600, -3600, 340], [-2600, 3600, 340], [1100, 420, 190]];
   for (const [lx, lz, lr] of lakes) {
     const d = Math.hypot(x - lx, z - lz);
-    if (d < lr) return 8 * (1 - d / lr);
+    if (d < lr) return 7 * (1 - d / lr);
   }
   return 0;
 }
@@ -81,14 +67,31 @@ function getWaterDepth(x, z) {
 function getTerrainHeight(x, z) {
   const depth = getWaterDepth(x, z);
   if (depth > 0) return -depth;
-  const distRiver = Math.abs(z);
-  const valleyMask = Math.min(1, Math.max(0, (distRiver - 45) / 380));
-  const hills = Math.sin(x * 0.0012) * Math.cos(z * 0.0012) * 36 + Math.sin(x * 0.004 + z * 0.003) * 11;
-  const peaks = (Math.abs(x) > 4200 && Math.abs(x) < 6200 || Math.abs(z) > 8200) ? (Math.abs(Math.sin(x * 0.0009) * Math.cos(z * 0.0009)) * 125) : 0;
-  return Math.max(0.2, (hills + peaks) * valleyMask);
+  // Corridoio pianeggiante lungo il fiume e lungo la Grande Strada Imperiale Nord-Sud (x tra -40 e +40)
+  const riverFlat = Math.min(1, Math.max(0, (Math.abs(z) - 42) / 280));
+  const roadFlat = Math.min(1, Math.max(0.15, (Math.abs(x) - 25) / 180));
+  const hills = Math.sin(x * 0.0012) * Math.cos(z * 0.0012) * 32 + Math.sin(x * 0.004 + z * 0.003) * 9;
+  const peaks = (Math.abs(x) > 3800 && Math.abs(x) < 6400) ? (Math.abs(Math.sin(x * 0.0009) * Math.cos(z * 0.0009)) * 115) : 0;
+  return Math.max(0.6, (hills + peaks) * riverFlat * roadFlat);
 }
 
-const groundGeo = new THREE.PlaneGeometry(20000, 20000, 200, 200);
+function createGroundTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#332d3d';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(212,175,55,0.06)' : 'rgba(15,12,22,0.22)';
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1600, 1600);
+  return tex;
+}
+
+const groundGeo = new THREE.PlaneGeometry(20000, 20000, 220, 220);
 groundGeo.rotateX(-Math.PI / 2);
 const posAttr = groundGeo.attributes.position;
 const colors = [];
@@ -96,193 +99,217 @@ for (let i = 0; i < posAttr.count; i++) {
   const vx = posAttr.getX(i), vz = posAttr.getZ(i);
   const vy = getTerrainHeight(vx, vz);
   posAttr.setY(i, vy);
-  if (vy < 0) colors.push(0.08, 0.14, 0.24); // Fondale marino/fluviale
-  else if (vy < 2.2) colors.push(0.68, 0.62, 0.46); // Spiagge e rive sabbiose
-  else if (vy > 75) colors.push(vz < 0 ? 0.92 : 0.16, vz < 0 ? 0.94 : 0.07, vz < 0 ? 0.99 : 0.24);
-  else if (vz < -1200) colors.push(0.24, 0.26, 0.19);
-  else if (vz > 1200) colors.push(0.15, 0.09, 0.21);
-  else colors.push(0.19, 0.17, 0.26);
+  if (vy < 0) colors.push(0.06, 0.14, 0.25); // Fondale acqua
+  else if (vy < 1.8) colors.push(0.65, 0.58, 0.42); // Rive e spiagge sabbiose
+  else if (vy > 68) colors.push(vz < 0 ? 0.92 : 0.18, vz < 0 ? 0.94 : 0.09, vz < 0 ? 0.99 : 0.26); // Vette innevate / ossidiana
+  else if (vz < -1000) colors.push(0.28, 0.34, 0.22); // Praterie e boschi della Luce (Nord)
+  else if (vz > 1000) colors.push(0.20, 0.13, 0.26); // Terre crepuscolari/corrotte dell'Ombra (Sud)
+  else colors.push(0.25, 0.23, 0.30); // Pianura centrale dell'Eterno Crepuscolo
 }
 groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: createGroundTexture(), vertexColors: true, roughness: 0.88 }));
 scene.add(ground);
 
-// Superficie Acqua Globale (Mari, Grande Fiume, Affluenti e Laghi a livello y = -0.3)
+// Superficie Acqua a livello y = -0.35 (sotto la terraferma che sta a y >= +0.6!)
 const waterPlane = new THREE.Mesh(
   new THREE.PlaneGeometry(20000, 20000),
-  new THREE.MeshStandardMaterial({ color: 0x1565c0, emissive: 0x06213e, roughness: 0.12, metalness: 0.55, transparent: true, opacity: 0.88 })
+  new THREE.MeshStandardMaterial({ color: 0x1565c0, emissive: 0x072547, roughness: 0.15, metalness: 0.5, transparent: true, opacity: 0.86 })
 );
 waterPlane.rotation.x = -Math.PI / 2;
-waterPlane.position.y = -0.3;
+waterPlane.position.y = -0.35;
 scene.add(waterPlane);
 
-// Stelle nel cielo
-const starGeo = new THREE.BufferGeometry();
-const starPos = [];
-for (let i = 0; i < 600; i++) {
-  starPos.push((Math.random() - 0.5) * 300, 25 + Math.random() * 90, (Math.random() - 0.5) * 300);
+// 3. GRANDE STRADA IMPERIALE LASTRICATA (COLLEGA CAPITALE LUCE -> CREPUSCOLO -> CAPITALE OMBRA) & 3 PONTI
+const roadMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(14, 15000),
+  new THREE.MeshStandardMaterial({ color: 0x4a4254, roughness: 0.6, metalness: 0.25 })
+);
+roadMesh.rotation.x = -Math.PI / 2;
+roadMesh.position.set(0, 0.65, 0);
+scene.add(roadMesh);
+
+// Costruisce i 3 Grandi Ponti sul Fiume Principale (x = -3000, 0, +3000)
+[-3000, 0, 3000].forEach(bx => {
+  const bGroup = new THREE.Group();
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(18, 0.9, 96), new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.75, roughness: 0.25 }));
+  deck.position.y = 0.55;
+  const railL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, 96), new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85 }));
+  railL.position.set(-8.6, 1.3, 0);
+  const railR = railL.clone(); railR.position.x = 8.6;
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(8.5, 0.5, 8, 24, Math.PI), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 }));
+  arch.position.set(0, 1.0, 0);
+  bGroup.add(deck, railL, railR, arch);
+  bGroup.position.set(bx, 0, 0);
+  scene.add(bGroup);
+});
+
+// Lampioni Steampunk lungo la Grande Strada e attorno ai Ponti
+for (let z = -300; z <= 300; z += 30) {
+  if (Math.abs(z) < 48) continue;
+  [-8, 8].forEach(lx => {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 4.4, 8), new THREE.MeshStandardMaterial({ color: 0x8b6508, metalness: 0.8 }));
+    p.position.set(lx, 2.8, z);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshBasicMaterial({ color: z < 0 ? 0xffe066 : 0xc084fc }));
+    b.position.set(lx, 5.1, z);
+    scene.add(p, b);
+    colliders.push({ x: lx, z, r: 0.5 });
+  });
 }
-starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffeedd, size: 0.6 })));
 
-// Fiume dell'Eterno Crepuscolo & Ponte d'Ottone con Ingranaggi
-
-
-const bridgeGroup = new THREE.Group();
-const deck = new THREE.Mesh(new THREE.BoxGeometry(6, 0.35, 7.5), new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.75, roughness: 0.25 }));
-deck.position.y = 0.25;
-const railL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.3, 105), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8 }));
-railL.position.set(-2.85, 0.8, 0);
-const railR = railL.clone(); railR.position.x = 2.85;
-const gearL = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 16), new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85 }));
-gearL.position.set(-3.1, 1.1, 0); gearL.rotation.y = Math.PI / 2;
-const gearR = gearL.clone(); gearR.position.x = 3.1;
-bridgeGroup.add(deck, railL, railR, gearL, gearR);
-scene.add(bridgeGroup);
-animatedEntities.push({ mesh: gearL, rotX: 0.02 }, { mesh: gearR, rotX: -0.02 });
-
-// Etichette 3D fluttuanti (Sprite)
+// 4. ETICHETTE 3D & ALTARI MONUMENTALI DISTANTI 15 KM (-7500 e +7500)
 function makeLabel(text, color = '#ffd700') {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 96;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(15, 10, 25, 0.78)';
-  ctx.beginPath(); ctx.roundRect(24, 16, 464, 64, 16); ctx.fill();
+  ctx.fillStyle = 'rgba(15, 10, 25, 0.82)';
+  ctx.beginPath(); ctx.roundRect(20, 14, 472, 68, 16); ctx.fill();
   ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 25px sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(text.slice(0, 30), 256, 56);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
-  sprite.scale.set(5.5, 1.05, 1);
+  sprite.scale.set(6.0, 1.15, 1);
   return sprite;
 }
 
-// Altari Monumentali con Collisioni
 function buildAltar(x, z, isLight) {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 0.8, 12), new THREE.MeshStandardMaterial({ color: isLight ? 0xf5f5dc : 0x1c1626, metalness: 0.4 }));
-  base.position.y = 0.4;
+  const yBase = getTerrainHeight(x, z);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 5.8, 1.4, 16), new THREE.MeshStandardMaterial({ color: isLight ? 0xf5f5dc : 0x1c1626, metalness: 0.45 }));
+  base.position.y = 0.7;
   const core = new THREE.Mesh(
-    isLight ? new THREE.OctahedronGeometry(1.3, 0) : new THREE.ConeGeometry(1.4, 3.8, 5),
-    new THREE.MeshStandardMaterial({ color: isLight ? 0xffd700 : 0x9b30ff, emissive: isLight ? 0xb8860b : 0x4b0082, emissiveIntensity: 0.7, metalness: 0.6 })
+    isLight ? new THREE.OctahedronGeometry(2.2, 0) : new THREE.ConeGeometry(2.4, 6.5, 6),
+    new THREE.MeshStandardMaterial({ color: isLight ? 0xffd700 : 0x9b30ff, emissive: isLight ? 0xb8860b : 0x4b0082, emissiveIntensity: 0.75, metalness: 0.65 })
   );
-  core.position.y = 2.6;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.12, 8, 24), new THREE.MeshStandardMaterial({ color: isLight ? 0xffd700 : 0xbb66ff, emissive: isLight ? 0x664400 : 0x330066 }));
-  ring.position.y = 2.6; ring.rotation.x = Math.PI / 2;
-  const lbl = makeLabel(isLight ? '☀️ Altare della Luce' : '🌑 Monolite dell\'Ombra', isLight ? '#ffd700' : '#bb66ff');
-  lbl.position.y = 5.2;
+  core.position.y = 4.6;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.18, 10, 28), new THREE.MeshStandardMaterial({ color: isLight ? 0xffd700 : 0xbb66ff, emissive: isLight ? 0x664400 : 0x330066 }));
+  ring.position.y = 4.6; ring.rotation.x = Math.PI / 2;
+  const lbl = makeLabel(isLight ? '☀️ Altare della Luce (Nord)' : '🌑 Monolite dell\'Ombra (Sud)', isLight ? '#ffd700' : '#bb66ff');
+  lbl.position.y = 8.8;
   g.add(base, core, ring, lbl);
-  g.position.set(x, 0, z);
+  g.position.set(x, yBase, z);
   scene.add(g);
-  colliders.push({ x, z, r: 3.1 });
+  colliders.push({ x, z, r: 5.5 });
   animatedEntities.push({ mesh: core, rotY: isLight ? 0.015 : -0.015 }, { mesh: ring, rotZ: 0.02 });
 }
-buildAltar(0, -25, true);
-buildAltar(0, 25, false);
+buildAltar(0, -7500, true);
+buildAltar(0, 7500, false);
 
-// Lampioni Steampunk lungo il viale centrale
-[[-4, -10], [4, -10], [-4, 10], [4, 10], [-4, -18], [4, -18], [-4, 18], [4, 18]].forEach(([lx, lz]) => {
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 3.4, 8), new THREE.MeshStandardMaterial({ color: 0x8b6508, metalness: 0.8 }));
-  pole.position.set(lx, 1.7, lz);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), new THREE.MeshBasicMaterial({ color: lz < 0 ? 0xffe066 : 0xc084fc }));
-  bulb.position.set(lx, 3.5, lz);
-  scene.add(pole, bulb);
-  colliders.push({ x: lx, z: lz, r: 0.45 });
-});
+// Rocce e Boschi naturali distribuiti sulla terraferma
+for (let i = 0; i < 260; i++) {
+  const rx = Math.sin(i * 78.233) * 6400;
+  const rz = Math.cos(i * 45.164) * 8500;
+  if (Math.abs(rx) < 35 || getWaterDepth(rx, rz) > 0) continue;
+  const ry = getTerrainHeight(rx, rz);
+  if (i % 3 === 0) {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.0 + (i % 5), 1), new THREE.MeshStandardMaterial({ color: rz < 0 ? 0x635e6e : 0x291e38, roughness: 0.9 }));
+    rock.position.set(rx, ry + 1.8, rz);
+    scene.add(rock);
+    colliders.push({ x: rx, z: rz, r: 2.6 });
+  } else {
+    const tree = new THREE.Group();
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 4.5, 8), new THREE.MeshStandardMaterial({ color: 0x3b281c })); tr.position.y = 2.25;
+    const cr = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), new THREE.MeshStandardMaterial({ color: rz < -200 ? 0x2d6a4f : rz > 200 ? 0x3c1e54 : 0x405146 })); cr.position.y = 5.4;
+    tree.add(tr, cr);
+    tree.position.set(rx, ry, rz);
+    scene.add(tree);
+    colliders.push({ x: rx, z: rz, r: 0.9 });
+  }
+}
 
-// 2. AVATAR ARTICOLATO CON GAMBE, BRACCIA & NOME
+// 5. PERSONAGGIO 3D SCOLPITO (ZERO CUBI: TESTA SFERICA, OCCHI, BUSTO AFFUSOLATO, MANTELLO, ARTI CILINDRICI)
 function buildAvatarMesh(dna, labelText = '') {
   const group = new THREE.Group();
   const isArt = Boolean(dna.isArtifact);
-  const skinCol = dna.colore_pelle ? new THREE.Color(dna.colore_pelle) : (isArt ? 0xc59b27 : 0xdcb896);
-  const clothCol = isArt ? 0x3d311d : 0x261f36;
+  const skinCol = dna.colore_pelle ? new THREE.Color(dna.colore_pelle) : new THREE.Color(isArt ? 0xc59b27 : 0xdcb896);
+  const clothCol = new THREE.Color(isArt ? 0x3d311d : 0x261f36);
   const accentCol = new THREE.Color(dna.color || '#00ffff');
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinCol, metalness: isArt ? 0.85 : 0.12, roughness: isArt ? 0.25 : 0.65 });
-  const clothMat = new THREE.MeshStandardMaterial({ color: clothCol, metalness: isArt ? 0.75 : 0.2, roughness: 0.5 });
-  const glowMat = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinCol, metalness: isArt ? 0.85 : 0.12, roughness: isArt ? 0.25 : 0.6 });
+  const clothMat = new THREE.MeshStandardMaterial({ color: clothCol, metalness: isArt ? 0.75 : 0.2, roughness: 0.48 });
+  const glowMat = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.9 });
 
-  // Busto anatomico affusolato + Spallacci + Cintura
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.95, 14), clothMat);
+  // Busto sagomato + Spallacci sferici + Cintura d'ottone
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.27, 0.96, 16), clothMat);
   torso.position.y = 1.32;
-  const chestCore = new THREE.Mesh(new THREE.SphereGeometry(isArt ? 0.14 : 0.08, 12, 12), glowMat);
-  chestCore.position.set(0, 1.45, 0.31);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.31, 0.14, 14), new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.8 }));
+  const chestCore = new THREE.Mesh(new THREE.SphereGeometry(isArt ? 0.14 : 0.075, 12, 12), glowMat);
+  chestCore.position.set(0, 1.46, 0.31);
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.31, 0.13, 16), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 }));
   belt.position.y = 0.86;
   group.add(torso, chestCore, belt);
 
-  // Spalle arrotondate, Braccia e Gambe cilindriche affusolate con stivali
-  const shoulderGeo = new THREE.SphereGeometry(0.16, 10, 10);
-  const armGeo = new THREE.CylinderGeometry(0.11, 0.08, 0.78, 10);
-  const legGeo = new THREE.CylinderGeometry(0.14, 0.10, 0.82, 10);
+  // Arti cilindrici affusolati e arrotondati
+  const shGeo = new THREE.SphereGeometry(0.16, 12, 12);
+  const armGeo = new THREE.CylinderGeometry(0.105, 0.08, 0.78, 12);
+  const legGeo = new THREE.CylinderGeometry(0.135, 0.095, 0.82, 12);
 
   const armL = new THREE.Group(); armL.position.set(-0.46, 1.68, 0);
-  const shL = new THREE.Mesh(shoulderGeo, clothMat);
-  const aMeshL = new THREE.Mesh(armGeo, skinMat); aMeshL.position.y = -0.38;
-  armL.add(shL, aMeshL);
+  const aL = new THREE.Mesh(armGeo, skinMat); aL.position.y = -0.38;
+  armL.add(new THREE.Mesh(shGeo, clothMat), aL);
 
   const armR = new THREE.Group(); armR.position.set(0.46, 1.68, 0);
-  const shR = new THREE.Mesh(shoulderGeo, clothMat);
-  const aMeshR = new THREE.Mesh(armGeo, skinMat); aMeshR.position.y = -0.38;
-  armR.add(shR, aMeshR);
+  const aR = new THREE.Mesh(armGeo, skinMat); aR.position.y = -0.38;
+  armR.add(new THREE.Mesh(shGeo, clothMat), aR);
 
   const legL = new THREE.Group(); legL.position.set(-0.18, 0.82, 0);
-  const lMeshL = new THREE.Mesh(legGeo, clothMat); lMeshL.position.y = -0.41;
-  legL.add(lMeshL);
+  const lL = new THREE.Mesh(legGeo, clothMat); lL.position.y = -0.41;
+  legL.add(lL);
 
   const legR = new THREE.Group(); legR.position.set(0.18, 0.82, 0);
-  const lMeshR = new THREE.Mesh(legGeo, clothMat); lMeshR.position.y = -0.41;
-  legR.add(lMeshR);
+  const lR = new THREE.Mesh(legGeo, clothMat); lR.position.y = -0.41;
+  legR.add(lR);
 
   group.add(armL, armR, legL, legR);
   group.userData = { legL, legR, armL, armR };
 
   // Collo & Testa sferica scolpita con Occhi luminosi
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 10), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 12), skinMat);
   neck.position.y = 1.85;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 14), skinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 18, 16), skinMat);
   head.scale.set(0.92, 1.08, 0.96);
   head.position.y = 2.14;
 
-  const eyeGeo = new THREE.SphereGeometry(0.042, 8, 8);
+  const eyeGeo = new THREE.SphereGeometry(0.042, 10, 10);
   const eyeL = new THREE.Mesh(eyeGeo, glowMat); eyeL.position.set(-0.10, 2.16, 0.26);
   const eyeR = new THREE.Mesh(eyeGeo, glowMat); eyeR.position.set(0.10, 2.16, 0.26);
   group.add(neck, head, eyeL, eyeR);
 
-  // Capelli scolpiti / Cresta / Visore
+  // Capelli scolpiti, Barba, Corna e Ali Meccaniche
   const hairMat = new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.4, metalness: isArt ? 0.7 : 0.1 });
   if (dna.hair && dna.hair !== 'rasati') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
     cap.position.set(0, 2.16, -0.02);
     group.add(cap);
     if (dna.hair === 'lunghi') {
-      const mane = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.65, 12), hairMat);
+      const mane = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.65, 14), hairMat);
       mane.position.set(0, 1.88, -0.14);
       group.add(mane);
     }
   }
   if (dna.beard && dna.beard !== 'nessuna') {
-    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.22, dna.beard === 'lunga' ? 0.55 : 0.25, 10), hairMat);
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.22, dna.beard === 'lunga' ? 0.55 : 0.25, 12), hairMat);
     beard.rotation.x = Math.PI;
     beard.position.set(0, dna.beard === 'lunga' ? 1.72 : 1.86, 0.22);
     group.add(beard);
   }
   if ((dna.horns && dna.horns !== 'nessuna') || dna.tratti_nativi === 'corna') {
-    const hGeo = new THREE.ConeGeometry(0.065, 0.44, 8);
+    const hGeo = new THREE.ConeGeometry(0.065, 0.44, 10);
     const hMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, metalness: 0.7 });
     const lH = new THREE.Mesh(hGeo, hMat); lH.position.set(-0.18, 2.48, 0.04); lH.rotation.z = 0.25;
     const rH = new THREE.Mesh(hGeo, hMat); rH.position.set(0.18, 2.48, 0.04); rH.rotation.z = -0.25;
     group.add(lH, rH);
   }
-  if (dna.tratti_nativi === "ali_meccaniche") {
-    const wingGeo = new THREE.BoxGeometry(0.95, 0.45, 0.06);
+  if (dna.tratti_nativi === 'ali_meccaniche') {
+    const wingGeo = new THREE.CylinderGeometry(0.04, 0.28, 0.95, 6);
     const wingMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 });
-    const wL = new THREE.Mesh(wingGeo, wingMat); wL.position.set(-0.62, 1.52, -0.26); wL.rotation.y = 0.35;
-    const wR = new THREE.Mesh(wingGeo, wingMat); wR.position.set(0.62, 1.52, -0.26); wR.rotation.y = -0.35;
+    const wL = new THREE.Mesh(wingGeo, wingMat); wL.position.set(-0.55, 1.55, -0.26); wL.rotation.z = 0.85;
+    const wR = new THREE.Mesh(wingGeo, wingMat); wR.position.set(0.55, 1.55, -0.26); wR.rotation.z = -0.85;
     group.add(wL, wR);
   }
+
   const hScale = Number(dna.altezza_scala) || 1.0;
   const bScale = Number(dna.corporatura) || 1.0;
   group.scale.set(bScale, hScale, bScale);
+
   if (labelText) {
     const lbl = makeLabel(labelText, dna.color || '#ffd700');
     lbl.position.y = 2.95;
@@ -293,14 +320,12 @@ function buildAvatarMesh(dna, labelText = '') {
 }
 
 myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
-myAvatarMesh.position.set(0, 0, 58);
+myAvatarMesh.position.set(0, getTerrainHeight(0, 65), 65);
 scene.add(myAvatarMesh);
 
-// 3. CONTROLLI TELECAMERA 360°, MOVIMENTO RELATIVO & COLLISIONI
+// 6. MOVIMENTO, TELECAMERA 360° & COLLISIONI
 const keys = {};
-let camAngle = 0; // Angolo orizzontale telecamera
-let camPitch = 0.48; // Altezza visuale
-let isDragging = false, prevX = 0, prevY = 0;
+let camAngle = 0, camPitch = 0.45, isDragging = false, prevX = 0, prevY = 0;
 
 window.addEventListener('keydown', e => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
@@ -313,23 +338,22 @@ window.addEventListener('mouseup', () => isDragging = false);
 window.addEventListener('mousemove', e => {
   if (!isDragging) return;
   camAngle -= (e.clientX - prevX) * 0.007;
-  camPitch = Math.max(0.18, Math.min(1.1, camPitch + (e.clientY - prevY) * 0.005));
+  camPitch = Math.max(0.16, Math.min(1.1, camPitch + (e.clientY - prevY) * 0.005));
   prevX = e.clientX; prevY = e.clientY;
 });
-
 renderer.domElement.addEventListener('touchstart', e => { isDragging = true; prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
 window.addEventListener('touchend', () => isDragging = false);
 window.addEventListener('touchmove', e => {
   if (!isDragging) return;
   camAngle -= (e.touches[0].clientX - prevX) * 0.008;
-  camPitch = Math.max(0.18, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006));
+  camPitch = Math.max(0.16, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006));
   prevX = e.touches[0].clientX; prevY = e.touches[0].clientY;
 });
 
 function checkCollision(nx, nz) {
-  if (Math.abs(nx) > 74 || Math.abs(nz) > 74) return true;
-  // Blocca attraversamento fiume tranne sul ponte centrale (x tra -2.6 e 2.6)
-  if (Math.abs(nz) < 2.3 && Math.abs(nx) > 2.6) return true;
+  if (Math.abs(nx) > 9500 || Math.abs(nz) > 9500) return true;
+  const onBridge = (Math.abs(nz) < 48 && (Math.abs(nx) < 8.2 || Math.abs(nx + 3000) < 8.2 || Math.abs(nx - 3000) < 8.2));
+  if (!onBridge && getWaterDepth(nx, nz) > 1.2) return true;
   for (const c of colliders) {
     if (Math.hypot(nx - c.x, nz - c.z) < c.r + 0.55) return true;
   }
@@ -353,19 +377,15 @@ function updateMovement() {
     const vx = (-sin * forward + cos * strafe);
     const vz = (-cos * forward - sin * strafe);
     const len = Math.hypot(vx, vz) || 1;
-    const speed = 0.17;
+    const speed = keys['shift'] ? 3.5 : 0.42;
     const dx = (vx / len) * speed;
     const dz = (vz / len) * speed;
 
-    // Ruota l'avatar nella direzione di marcia
     myAvatarMesh.rotation.y = Math.atan2(dx, dz);
-
-    // Scivolamento fluido lungo gli ostacoli
     if (!checkCollision(myAvatarMesh.position.x + dx, myAvatarMesh.position.z)) myAvatarMesh.position.x += dx;
     if (!checkCollision(myAvatarMesh.position.x, myAvatarMesh.position.z + dz)) myAvatarMesh.position.z += dz;
     myAvatarMesh.position.y = getTerrainHeight(myAvatarMesh.position.x, myAvatarMesh.position.z);
 
-    // Animazione camminata gambe e braccia
     const swing = Math.sin(Date.now() * 0.012) * 0.55;
     myAvatarMesh.userData.legL.rotation.x = swing;
     myAvatarMesh.userData.legR.rotation.x = -swing;
@@ -378,8 +398,7 @@ function updateMovement() {
     myAvatarMesh.userData.armR.rotation.x = 0;
   }
 
-  // Telecamera orbitale fluida attorno all'avatar
-  const dist = 12;
+  const dist = 11;
   camera.position.x = myAvatarMesh.position.x + Math.sin(camAngle) * dist * Math.cos(camPitch);
   camera.position.z = myAvatarMesh.position.z + Math.cos(camAngle) * dist * Math.cos(camPitch);
   camera.position.y = myAvatarMesh.position.y + 1.8 + Math.sin(camPitch) * dist;
@@ -394,7 +413,39 @@ function updateMovement() {
   }
 }
 
-// 4. CARICAMENTO DATI & ENTITÀ 3D DA SUPABASE
+function teleportTo(x, z) {
+  myAvatarMesh.position.set(x, getTerrainHeight(x, z), z);
+}
+
+function drawMinimap() {
+  const mm = document.getElementById('minimap');
+  if (!mm || !myAvatarMesh) return;
+  const ctx = mm.getContext('2d');
+  ctx.clearRect(0, 0, 130, 130);
+  const scale = 0.0075;
+  const cx = 65, cy = 65;
+  const gps = document.getElementById('gps-coords');
+  if (gps) gps.innerText = `X: ${Math.round(myAvatarMesh.position.x)} | Z: ${Math.round(myAvatarMesh.position.z)}`;
+
+  const riverY = cy + (0 - myAvatarMesh.position.z) * scale;
+  ctx.fillStyle = '#1b6ca8';
+  ctx.fillRect(0, riverY - 2, 130, 4);
+
+  const drawDot = (wx, wz, col, r) => {
+    const dx = cx + (wx - myAvatarMesh.position.x) * scale;
+    const dy = cy + (wz - myAvatarMesh.position.z) * scale;
+    if (Math.hypot(dx - cx, dy - cy) < 62) {
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
+    }
+  };
+  drawDot(0, -7500, '#ffd700', 5);
+  drawDot(0, 7500, '#9b30ff', 5);
+  [-3000, 0, 3000].forEach(bx => drawDot(bx, 0, '#d4af37', 2.5));
+  colliders.forEach(c => { if (c.r > 1.8) drawDot(c.x, c.z, '#e0b0ff', 2.5); });
+  ctx.fillStyle = '#00ffff'; ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+}
+
+// 7. RENDERING ENTITÀ CREATE DALLE DIVINITÀ
 function renderEntity3D(ent) {
   const vp = ent.visual_params || {};
   const col = new THREE.Color(vp.color || '#d4af37');
@@ -402,7 +453,7 @@ function renderEntity3D(ent) {
   const g = new THREE.Group();
 
   if (vp.is_npc) {
-    const npc = buildAvatarMesh({ color: vp.color, isArtifact: vp.isArtifact, hair: 'corti', horns: ent.created_by === 'dark' ? 'punte' : 'nessuna' }, ent.name);
+    const npc = buildAvatarMesh({ color: vp.color, isArtifact: vp.isArtifact, hair: 'corti', horns: ent.created_by === 'dark' ? 'punte' : 'nessuna', ...vp }, ent.name);
     npc.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
     scene.add(npc);
     colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 0.7 });
@@ -423,7 +474,6 @@ function renderEntity3D(ent) {
       else if (pt.geo === 'cono') geo = new THREE.ConeGeometry(0.6, 1.2, 8);
       else if (pt.geo === 'toro') geo = new THREE.TorusGeometry(0.7, 0.14, 8, 20);
       else if (pt.geo === 'cristallo') geo = new THREE.OctahedronGeometry(0.65, 0);
-      else if (pt.geo === 'cubo') geo = new THREE.BoxGeometry(1, 1, 1);
       else if (pt.geo === 'arco') geo = new THREE.TorusGeometry(0.8, 0.15, 8, 16, Math.PI);
       else geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
       const pCol = new THREE.Color(pt.color || '#d4af37');
@@ -439,41 +489,48 @@ function renderEntity3D(ent) {
     const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.6, roughness: 0.3 });
     const glowMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.55 });
     if (forma === 'cupola_aether') {
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 1.5, 12), mat); b.position.y = 0.75;
-      const d = new THREE.Mesh(new THREE.SphereGeometry(2.1, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), glowMat); d.position.y = 1.5;
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.0, 2.0, 14), mat); b.position.y = 1.0;
+      const d = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), glowMat); d.position.y = 2.0;
       g.add(b, d);
     } else if (forma === 'obelisco_runico') {
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6.5, 4), mat); sp.position.y = 3.25;
-      const rg = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.15, 8, 20), glowMat); rg.position.y = 4.2; rg.rotation.x = Math.PI / 2;
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(1.6, 7.5, 5), mat); sp.position.y = 3.75;
+      const rg = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 8, 20), glowMat); rg.position.y = 4.8; rg.rotation.x = Math.PI / 2;
       g.add(sp, rg); animatedEntities.push({ mesh: rg, rotY: 0.03 });
     } else if (forma === 'cristallo') {
-      const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), glowMat); cr.position.y = 1.3;
+      const cr = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), glowMat); cr.position.y = 1.5;
       g.add(cr); animatedEntities.push({ mesh: cr, rotY: 0.025 });
     } else {
-      const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.9, 5.2, 10), mat); tw.position.y = 2.6;
-      const gr = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.22, 6, 12), glowMat); gr.position.y = 4.0; gr.rotation.x = Math.PI / 2;
+      const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.2, 6.0, 12), mat); tw.position.y = 3.0;
+      const gr = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.24, 8, 16), glowMat); gr.position.y = 4.6; gr.rotation.x = Math.PI / 2;
       g.add(tw, gr); animatedEntities.push({ mesh: gr, rotY: -0.025 });
     }
   }
 
   const lbl = makeLabel(ent.name, vp.color || '#ffd700');
-  lbl.position.y = 6.2;
+  lbl.position.y = 6.8;
   g.add(lbl);
   g.scale.set(s, s, s);
   g.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
   scene.add(g);
-  colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 2.1 * s }); if (vp.is_portal || ent.entity_type === "portale" || ent.entity_type === "insediamento") { const ps = document.getElementById("portal-select"); if (ps) { const o = document.createElement("option"); o.value = `${ent.pos_x},${ent.pos_z + 12}`; o.text = `🌀 ${ent.name} (${Math.round(ent.pos_x)}, ${Math.round(ent.pos_z)})`; ps.appendChild(o); } }
+  colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 2.3 * s });
+
+  if (vp.is_portal || ent.entity_type === 'portale' || ent.entity_type === 'insediamento') {
+    const ps = document.getElementById('portal-select');
+    if (ps) {
+      const o = document.createElement('option');
+      o.value = `${ent.pos_x},${ent.pos_z + 15}`;
+      o.text = `🌀 ${ent.name} (${Math.round(ent.pos_x)}, ${Math.round(ent.pos_z)})`;
+      ps.appendChild(o);
+    }
+  }
 }
 
 async function initGame() {
   document.getElementById('player-name').innerText = myUsername;
   document.getElementById('nick-input').value = myUsername;
 
-  const { data: world, error } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
-  if (error || !world) {
-    document.getElementById('deities-subtitle').innerText = 'Connessione DB in corso...';
-    return;
-  }
+  const { data: world } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
+  if (!world) return;
   currentWorld = world;
   document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
   document.getElementById('deities-subtitle').innerText = `☀️ ${world.deity_light_name} vs 🌑 ${world.deity_dark_name}`;
@@ -483,26 +540,121 @@ async function initGame() {
 
   const { data: races } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', world.id).eq('category', 'razza_giocabile');
   const sel = document.getElementById('race-select');
-  window._raceCatalog = window._raceCatalog || {}; const raceCatalog = window._raceCatalog;
   if (races && sel) {
     races.forEach(r => {
-      raceCatalog[r.name] = r.rules || {};
-      const opt = document.createElement("option");
-      opt.value = r.name + "|" + Boolean(r.rules?.is_artefatto);
-      opt.text = (r.rules?.is_artefatto ? "⚙️ " : "✨ ") + r.name + " (HP " + ((r.rules?.bonus_hp||0)>=0?"+":"") + (r.rules?.bonus_hp||0) + " | Mana " + ((r.rules?.bonus_mana||0)>=0?"+":"") + (r.rules?.bonus_mana||0) + ")";
+      window._raceCatalog[r.name] = r.rules || {};
+      const opt = document.createElement('option');
+      opt.value = r.name + '|' + Boolean(r.rules?.is_artefatto);
+      opt.text = (r.rules?.is_artefatto ? '⚙️ ' : '✨ ') + r.name + ` (HP ${(r.rules?.bonus_hp||0)>=0?'+':''}${r.rules?.bonus_hp||0} | Mana ${(r.rules?.bonus_mana||0)>=0?'+':''}${r.rules?.bonus_mana||0})`;
       sel.appendChild(opt);
     });
     sel.onchange = () => {
-      const rName = sel.value.split("|")[0];
-      const info = raceCatalog[rName];
-      const box = document.getElementById("race-details-box");
+      const rName = sel.value.split('|')[0];
+      const info = window._raceCatalog[rName];
+      const box = document.getElementById('race-details-box');
       if (!box) return;
-      if (info) {
-        box.innerHTML = "<b>" + rName + "</b>: " + (info.descrizione || "") + "<br>✨ <b>Abilità:</b> " + (info.abilita_passiva || "-") + " | ⚠️ <b>Debolezza:</b> " + (info.debolezza || "-") + "<br>📏 Altezza: " + (info.altezza_scala||1) + "x | 💪 Corporatura: " + (info.corporatura||1) + "x | ❤️ HP: " + (100 + (info.bonus_hp||0)) + " | 💧 Mana: " + (100 + (info.bonus_mana||0));
-      } else {
-        box.innerText = "Razza base del Mondo Spezzato (HP 100 | Mana 100).";
-      }
+      box.innerHTML = info
+        ? `<b>${rName}</b>: ${info.descrizione || ''}<br>✨ <b>Abilità:</b> ${info.abilita_passiva || '-'} | ⚠️ <b>Debolezza:</b> ${info.debolezza || '-'}<br>📏 Altezza: ${info.altezza_scala||1}x | 💪 Corporatura: ${info.corporatura||1}x | ❤️ HP: ${100 + (info.bonus_hp||0)} | 💧 Mana: ${100 + (info.bonus_mana||0)}`
+        : 'Razza base del Mondo Spezzato (HP 100 | Mana 100).';
     };
+  }
+}
+
+// 8. MODALI, AVATAR & PREGHIERE
+function closeModals() { document.querySelectorAll('.modal').forEach(m => m.classList.remove('active')); }
+
+async function openModal(id) {
+  closeModals();
+  document.getElementById(id).classList.add('active');
+  if (!currentWorld) return;
+
+  if (id === 'modal-pray') {
+    const { data } = await supabaseClient.from('player_prayers').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(6);
+    let hist = document.getElementById('prayers-history');
+    if (!hist) {
+      hist = document.createElement('div'); hist.id = 'prayers-history'; hist.style.marginTop = '12px';
+      document.getElementById('modal-pray').appendChild(hist);
+    }
+    hist.innerHTML = '<div style="font-size:12px;color:#d4af37;margin-bottom:6px;">📜 Ultime Preghiere agli Altari:</div>' +
+      (data?.length ? data.map(p => `<div class="card-item ${p.target_deity === 'dark' ? 'card-dark' : ''}"><b>${p.username}</b> (${p.processed ? '✅ Letta dalle IA' : '⏳ In attesa'}): "${p.prayer_text}"</div>`).join('') : '<div class="card-item">Nessuna preghiera ancora inviata.</div>');
+  }
+  if (id === 'modal-divine') {
+    const { data } = await supabaseClient.from('divine_logs').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(15);
+    document.getElementById('divine-logs-list').innerHTML = data?.length ? data.map(l => `<div class="card-item ${l.speaker === 'dark' ? 'card-dark' : ''}"><b>[Turno ${l.turn_number} - ${l.speaker.toUpperCase()}]</b>: ${l.message}</div>`).join('') : '<div class="card-item">Nessuna voce ancora udita.</div>';
+  }
+  if (id === 'modal-laws') {
+    const { data } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false });
+    document.getElementById('primitives-list').innerHTML = data?.length ? data.map(p => `<div class="card-item ${p.creator === 'dark' ? 'card-dark' : ''}"><b>${p.name}</b> <i>(${p.category})</i><br>${p.rules?.descrizione || ''}</div>`).join('') : '<div class="card-item">Nessuna legge ancora forgiata.</div>';
+  }
+  if (id === 'modal-book') {
+    const { data } = await supabaseClient.from('world_chapters').select('*').eq('world_id', currentWorld.id).order('chapter_number', { ascending: false });
+    document.getElementById('chapters-list').innerHTML = data?.length ? data.map(c => `<div class="card-item"><h3 style="color:#ffd700;margin-bottom:4px;">${c.title}</h3><p>${c.content}</p></div>`).join('') : '<div class="card-item">Il Libro del Mondo verrà scritto domenica sera (o con ?force_chapter=true).</div>';
+  }
+}
+
+async function saveAvatarDNA() {
+  const [raceName, isArt] = document.getElementById('race-select').value.split('|');
+  const newNick = document.getElementById('nick-input').value.trim();
+  if (newNick) {
+    myUsername = newNick;
+    localStorage.setItem('ms_username', myUsername);
+    document.getElementById('player-name').innerText = myUsername;
+  }
+  const rMeta = (window._raceCatalog && window._raceCatalog[raceName]) || {};
+  myDNA = {
+    race: raceName,
+    hair: document.getElementById('hair-select').value,
+    beard: document.getElementById('beard-select').value,
+    horns: document.getElementById('horns-select').value,
+    color: document.getElementById('color-select').value,
+    isArtifact: isArt === 'true',
+    altezza_scala: rMeta.altezza_scala || 1,
+    corporatura: rMeta.corporatura || 1,
+    tratti_nativi: rMeta.tratti_nativi || 'nessuno',
+    colore_pelle: rMeta.colore_pelle || null
+  };
+  localStorage.setItem('ms_dna', JSON.stringify(myDNA));
+  document.getElementById('hp-val').innerText = 100 + (Number(rMeta.bonus_hp) || 0);
+  document.getElementById('mana-val').innerText = 100 + (Number(rMeta.bonus_mana) || 0);
+
+  const oldPos = myAvatarMesh.position.clone();
+  scene.remove(myAvatarMesh);
+  myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
+  myAvatarMesh.position.copy(oldPos);
+  scene.add(myAvatarMesh);
+
+  if (currentWorld) {
+    await supabaseClient.from('profiles').upsert({ id: myPlayerId, username: myUsername });
+    await supabaseClient.from('avatars').upsert({
+      user_id: myPlayerId, world_id: currentWorld.id,
+      race_name: raceName, is_artifact_race: myDNA.isArtifact, visual_dna: myDNA
+    });
+  }
+  closeModals();
+}
+
+async function sendPrayer() {
+  const target = document.getElementById('prayer-target').value;
+  const text = document.getElementById('prayer-text').value.trim();
+  if (!text || !currentWorld) return;
+  const { error } = await supabaseClient.from('player_prayers').insert({
+    world_id: currentWorld.id, user_id: myPlayerId,
+    username: myUsername, target_deity: target, prayer_text: text
+  });
+  if (error) { alert('Errore invio: ' + error.message); return; }
+  document.getElementById('prayer-text').value = '';
+  openModal('modal-pray');
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  updateMovement();
+  drawMinimap();
+  animatedEntities.forEach(a => {
+    if (a.rotX) a.mesh.rotation.x += a.rotX;
+    if (a.rotY) a.mesh.rotation.y += a.rotY;
+    if (a.rotZ) a.mesh.rotation.z += a.rotZ;
+    if (a.customTick) { try { a.customTick(Date.now() * 0.001); } catch (e) {} }
   });
   renderer.render(scene, camera);
 }
