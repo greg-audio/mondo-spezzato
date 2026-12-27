@@ -198,7 +198,33 @@ function renderEntity3D(ent) {
   const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.55, roughness: 0.35 });
   const glowMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5 });
 
-  if (forma === "cupola_aether") {
+  if (vp.custom_blueprint && Array.isArray(vp.parti) && vp.parti.length > 0) {
+    vp.parti.forEach(pt => {
+      let geo;
+      if (pt.geo === "sfera") geo = new THREE.SphereGeometry(0.6, 14, 12);
+      else if (pt.geo === "cono") geo = new THREE.ConeGeometry(0.6, 1.2, 8);
+      else if (pt.geo === "toro") geo = new THREE.TorusGeometry(0.7, 0.14, 8, 20);
+      else if (pt.geo === "cristallo") geo = new THREE.OctahedronGeometry(0.65, 0);
+      else if (pt.geo === "cubo") geo = new THREE.BoxGeometry(1, 1, 1);
+      else if (pt.geo === "arco") geo = new THREE.TorusGeometry(0.8, 0.15, 8, 16, Math.PI);
+      else geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
+
+      const pCol = new THREE.Color(pt.color || "#d4af37");
+      const pMat = new THREE.MeshStandardMaterial({
+        color: pCol,
+        metalness: pt.metallo ? 0.75 : 0.15,
+        roughness: pt.metallo ? 0.25 : 0.7,
+        emissive: pt.luce ? pCol : new THREE.Color(0x000000),
+        emissiveIntensity: pt.luce ? 0.65 : 0
+      });
+      const mesh = new THREE.Mesh(geo, pMat);
+      mesh.position.set(pt.px || 0, pt.py || 0.5, pt.pz || 0);
+      mesh.rotation.set(pt.rx || 0, pt.ry || 0, pt.rz || 0);
+      mesh.scale.set(pt.sx || 1, pt.sy || 1, pt.sz || 1);
+      g.add(mesh);
+      if (pt.ruotaY) animatedEntities.push({ mesh, rotY: pt.ruotaY });
+    });
+  } else if (forma === "cupola_aether") {
     const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 1.5, 12), mat); base.position.y = 0.75;
     const dome = new THREE.Mesh(new THREE.SphereGeometry(2.1, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), glowMat); dome.position.y = 1.5;
     g.add(base, dome);
