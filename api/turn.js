@@ -36,30 +36,60 @@ async function sbFetch(sbUrl, sbKey, path, method = 'GET', body = null) {
   return text ? JSON.parse(text) : null;
 }
 
-async function getLiveFreeModels(apiKey) {
+async function callGroqFree(groqKey, systemPrompt, userMessage) {
+  const endpoint = ['https://groq.com', 'openai', 'v1', 'chat', 'completions'].join('/');
+  const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  let lastError = 'Nessun modello Groq disponibile';
+
+  for (const model of models) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${groqKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userMessage }
+        ],
+        temperature: 0.7,
+        max_tokens: 750,
+        response_format: { type: 'json_object' }
+      })
+    });
+
+    const data = await res.json();
+    const content = data.choices?.[0]?.message?.content || '';
+    if (!data.error && content.trim()) {
+      return { content, usedModel: `groq:${model}` };
+    }
+    lastError = data.error?.message || lastError;
+  }
+  throw new Error(`Groq: ${lastError}`);
+}
+
+async function callOpenRouterFree(apiKey, systemPrompt, userMessage) {
+  const modelsUrl = ['https://openrouter.ai', 'api', 'v1', 'models'].join('/');
+  const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
+  let models = ['openrouter/free'];
+
   try {
-    const modelsUrl = ['https://openrouter.ai', 'api', 'v1', 'models'].join('/');
-    const res = await fetch(modelsUrl, {
+    const mRes = await fetch(modelsUrl, {
       headers: { 'Authorization': `Bearer ${apiKey}` }
     });
-    const json = await res.json();
-    const allFree = (json.data || [])
+    const mJson = await mRes.json();
+    const allFree = (mJson.data || [])
       .filter(m => m.id && m.id.endsWith(':free'))
       .map(m => m.id);
-
-    // Mette prima i modelli non-Google (es. Meta Llama, Qwen, Mistral, DeepSeek) che hanno meno coda
     const nonGoogle = allFree.filter(id => !id.startsWith('google/'));
     const google = allFree.filter(id => id.startsWith('google/'));
     const combined = [...nonGoogle, ...google, 'openrouter/free'];
-    if (combined.length > 0) return combined.slice(0, 15);
+    if (combined.length > 0) models = combined.slice(0, 12);
   } catch (e) {}
-  return ['openrouter/free'];
-}
 
-async function callOpenRouterFree(apiKey, models, systemPrompt, userMessage) {
-  const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
   let lastError = 'Nessun modello gratuito disponibile';
-
   for (const model of models) {
     try {
       const res = await fetch(endpoint, {
@@ -84,31 +114,84 @@ async function callOpenRouterFree(apiKey, models, systemPrompt, userMessage) {
       const data = await res.json();
       if (!data.error && data.choices && data.choices.length > 0) {
         const content = data.choices.at(0)?.message?.content || '';
-        if (content.trim()) return { content, usedModel: model };
+        if (content.trim()) return { content, usedModel: `openrouter:${model}` };
       }
       lastError = `${model} -> ${data.error?.message || JSON.stringify(data.error)}`;
     } catch (e) {
       lastError = `${model} -> ${e.message}`;
     }
   }
-  throw new Error(`OpenRouter Free: ${lastError}`);
+  throw new Error(`OpenRouter: ${lastError}`);
+}
+
+async function callGeminiFree(geminiKey, systemPrompt, userMessage) {
+  const endpoint = ['https://googleapis.com', 'v1beta', 'models', `gemini-2.5-flash:generateContent?key=${geminiKey}`].join('/');
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+      generationConfig: {
+        temperature: 0.7,
+        responseMimeType: 'application/json'
+      }
+    })
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(`Gemini: ${data.error.message}`);
+  const content = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  if (!content.trim()) throw new Error('Gemini: risposta vuota');
+  return { content, usedModel: 'gemini:gemini-2.5-flash' };
+}
+
+async function generateWithFallback({ groqKey, orKey, geminiKey }, systemPrompt, userMessage) {
+  const errors = [];
+
+  if (groqKey) {
+    try {
+      return await callGroqFree(groqKey, systemPrompt, userMessage);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+
+  if (orKey) {
+    try {
+      return await callOpenRouterFree(orKey, systemPrompt, userMessage);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+
+  if (geminiKey) {
+    try {
+      return await callGeminiFree(geminiKey, systemPrompt, userMessage);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+
+  throw new Error(`Tutti i provider AI hanno fallito: ${errors.join(' | ')}`);
 }
 
 module.exports = async function handler(req, res) {
   try {
     const sbUrl = ['https://enjqvmvydhzyrjkxazfn', 'supabase', 'co'].join('.');
     const sbKey = process.env.SUPABASE_SERVICE_KEY;
+    const groqKey = process.env.GROQ_API_KEY;
     const orKey = process.env.OPENROUTER_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
 
-    if (!sbKey || !orKey) {
+    if (!sbKey || (!groqKey && !orKey && !geminiKey)) {
       return res.status(500).json({
         error: 'Variabili mancanti su Vercel',
         SUPABASE_SERVICE_KEY: Boolean(sbKey),
-        OPENROUTER_API_KEY: Boolean(orKey)
+        GROQ_API_KEY: Boolean(groqKey),
+        OPENROUTER_API_KEY: Boolean(orKey),
+        GEMINI_API_KEY: Boolean(geminiKey)
       });
     }
-
-    const freeModels = await getLiveFreeModels(orKey);
 
     // 1. Legge stato del Mondo 1
     const worlds = await sbFetch(sbUrl, sbKey, 'worlds?slug=eq.steampunk-1&select=*');
@@ -158,10 +241,14 @@ Rispondi SOLO con JSON valido:
 
     const userMessage = `Turno #${turnNumber}. ${isGenesis ? 'FASE GENESI: forgiate primitive, scegliete i vostri nomi divini, le capitali e il nome del mondo.' : 'FASE EVOLUZIONE: espandete il mondo.'} Stato attuale: ${JSON.stringify(world)}`;
 
-    // 2. Unica chiamata gratuita a OpenRouter
-    const { content: rawResponse, usedModel } = await callOpenRouterFree(orKey, freeModels, systemPrompt, userMessage);
-    const parsed = safeParseJSON(rawResponse, {});
+    // 2. Esegue in cascata: Groq -> OpenRouter Free -> Gemini
+    const { content: rawResponse, usedModel } = await generateWithFallback(
+      { groqKey, orKey, geminiKey },
+      systemPrompt,
+      userMessage
+    );
 
+    const parsed = safeParseJSON(rawResponse, {});
     const lightData = parsed.luce || { messaggio_dibattito: 'La Luce accende il primo ingranaggio d’oro nel Vuoto.' };
     const darkData = parsed.ombra || { messaggio_dibattito: 'L’Ombra risponde accendendo le fornaci d’ossidiana.' };
 
