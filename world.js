@@ -188,14 +188,55 @@ async function initGame() {
   setupRealtime();
 }
 
+const animatedEntities = [];
 function renderEntity3D(ent) {
-  const color = ent.visual_params?.color || '#d4af37';
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(ent.visual_params?.w || 2, ent.visual_params?.h || 3, ent.visual_params?.d || 2),
-    new THREE.MeshStandardMaterial({ color })
-  );
-  mesh.position.set(ent.pos_x, (ent.visual_params?.h || 3) / 2, ent.pos_z);
-  scene.add(mesh);
+  const vp = ent.visual_params || {};
+  const col = new THREE.Color(vp.color || "#d4af37");
+  const s = vp.scala || 1;
+  const forma = vp.forma || (ent.entity_type === "fauna" ? "creatura_meccanica" : ent.entity_type === "flora" ? "cristallo" : "torre_ingranaggi");
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.55, roughness: 0.35 });
+  const glowMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5 });
+
+  if (forma === "cupola_aether") {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.5, 1.5, 12), mat); base.position.y = 0.75;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(2.1, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), glowMat); dome.position.y = 1.5;
+    g.add(base, dome);
+  } else if (forma === "obelisco_runico") {
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6.5, 4), mat); spire.position.y = 3.25;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.15, 8, 20), glowMat); ring.position.y = 4.2; ring.rotation.x = Math.PI / 2;
+    g.add(spire, ring);
+    animatedEntities.push({ mesh: ring, rotY: 0.03 });
+  } else if (forma === "arco_ponte") {
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(3, 0.45, 8, 20, Math.PI), mat); arch.position.y = 0.2;
+    g.add(arch);
+  } else if (forma === "picco_roccioso" || ent.entity_type === "montagna") {
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(4.5, 9, 7), new THREE.MeshStandardMaterial({ color: 0x4a4554, roughness: 0.9 })); peak.position.y = 4.5;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.6, 3.2, 7), glowMat); cap.position.y = 7.4;
+    g.add(peak, cap);
+  } else if (forma === "cristallo") {
+    const crys = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), glowMat); crys.position.y = 1.2;
+    g.add(crys);
+    animatedEntities.push({ mesh: crys, rotY: 0.02 });
+  } else if (forma === "albero_vapore") {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, 2.5, 8), new THREE.MeshStandardMaterial({ color: 0x5c4033 })); trunk.position.y = 1.25;
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.4, 1), mat); crown.position.y = 3.1;
+    g.add(trunk, crown);
+  } else if (forma === "creatura_meccanica") {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 10), mat); body.position.y = 0.9;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.8, 6), glowMat); head.position.set(0, 1.3, 0.65); head.rotation.x = Math.PI / 2;
+    g.add(body, head);
+    animatedEntities.push({ mesh: g, bob: true, baseY: 0 });
+  } else {
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.8, 5, 10), mat); tower.position.y = 2.5;
+    const gear = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.22, 6, 12), glowMat); gear.position.y = 3.8; gear.rotation.x = Math.PI / 2;
+    g.add(tower, gear);
+    animatedEntities.push({ mesh: gear, rotY: -0.025 });
+  }
+
+  g.scale.set(s, s, s);
+  g.position.set(ent.pos_x, 0, ent.pos_z);
+  scene.add(g);
 }
 
 async function loadWorldEntities() {
@@ -325,6 +366,7 @@ function animate() {
   updateMovement();
   lightAltar.rotation.y += 0.01;
   darkAltar.rotation.y -= 0.01;
+  animatedEntities.forEach(a => { if (a.rotY) a.mesh.rotation.y += a.rotY; if (a.bob) a.mesh.position.y = Math.abs(Math.sin(Date.now() * 0.003)) * 0.35; });
   renderer.render(scene, camera);
 }
 
