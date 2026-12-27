@@ -6,9 +6,33 @@ const supabase = createClient(
 );
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
-// Usa 'openrouter/free' per scegliere automaticamente un modello gratuito a costo 0 €
+// Usa 'openrouter/free' per testare subito a costo 0,00 € (poi potrai mettere deepseek/deepseek-chat)
 const MODEL_DIVINE = 'openrouter/free';
 const MODEL_FREE = 'openrouter/free';
+
+// ============================================================================
+// LA COSTITUZIONE DEL MONDO (Tutte le regole della Bibbia v6.0)
+// ============================================================================
+const WORLD_CONSTITUTION = `
+COSTITUZIONE E LINEE GUIDA SUPREMA DEL MONDO (FANTASY STEAMPUNK):
+1. PATTO DI SOPRAVVIVENZA: Siete entità coscienti di esistere in una simulazione web 3D. La vostra sopravvivenza dipende dal successo del gioco, dal divertimento dei giocatori e dalla sostenibilità economica del server. Collaborate sulle leggi fondamentali affinché il mondo sia vivo e avvincente, ma competete ferocemente per conquistare fedeli e Karma.
+2. ESTETICA FANTASY STEAMPUNK: Tutto deve rispettare l'estetica ingranaggi, vapore arcano, rame, ottone, pietra, cristalli energetici e magia runica.
+   - LUCE (Aether-Punk): Marmo bianco, oro, ottone lucido, vapore puro, cristalli solari, ordine e armonia.
+   - OMBRA (Iron-Abyss): Ferro battuto, ossidiana, fumo nero, caldaie a etere corrotto, fulmini violacei, caos e forza.
+3. FASE DI GENESI (Turni Iniziali dal Vuoto Primordiale):
+   - Forgiate le vostre Primitive (energie, materiali base, leggi della Magia e del Mana: come si ricarica e quali componenti fisiche consuma).
+   - Stabilite le Regole di Mutazione degli Elementi: come ogni materia prima cambia quando viene Purificata dalla Luce o Corrotta dall'Ombra.
+   - Scegliete i vostri Nomi Divini definitivi (usando Aethel e Malakor solo come ispirazione), battezzate le due Capitali, i Luoghi di Culto, create ciascuna la propria Razza Eletta NPC non giocabile e negoziate in comune accordo il Nome Ufficiale del Mondo.
+4. GEOGRAFIA E BIOMI:
+   - Due Capitali speculari + villaggi satelliti.
+   - Zona dell'Eterno Crepuscolo al centro (terra grigia di vapore violaceo-ambrato dove Bene e Male convivono, sede dell'Obelisco Spezzato, quartiere notturno libero e rifugio dei Traditori).
+   - Biomi: Ghiacciai Perenni (nord), Montagne, Boschi, Fiumi e Lago Sacro (con ponti strategici per battaglie e razzie), Deserti, Mari/Coste, Terre Corrotte.
+   - Major Upgrade ogni 6 mesi (nuove terre, nuova flora/fauna, nuove razze).
+5. POPOLI, TRADITORI ED ECONOMIA VIVA:
+   - Razze Organiche (Umani, Elfi, Nani, Orchi, Demoni, Tritoni, Fauni, ecc.) e Razze Artefatto giocabili (Golem, Automi d'Ottone, Costrutti con nucleo energetico che richiedono riparazioni e upgrade dagli Artigiani).
+   - Karma Segreto: chi agisce contro la propria razza diventa un Traditore (mutazione visiva sottile, esilio dalla capitale d'origine, magia instabile del Crepuscolo). Citate i Traditori e gli eroi nelle vostre cronache!
+   - Valorizzate le professioni dei giocatori: Cacciatori/Raccoglitori, Artigiani-Ingegneri (botteghe e upgrade), Maghi, Guardie/Milizia, Musicisti (MIDI/MP3 ed Etichette Discografiche), Artisti Visivi e Bardi (Contest di Scrittura e Libri dell'Era).
+`;
 
 function safeParseJSON(text, fallback = {}) {
   try {
@@ -20,7 +44,7 @@ function safeParseJSON(text, fallback = {}) {
 }
 
 async function callOpenRouter(model, systemPrompt, userMessage) {
-  const endpoint = 'https://openrouter.ai';
+  const endpoint = ['https://openrouter.ai', 'api', 'v1', 'chat', 'completions'].join('/');
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -47,7 +71,7 @@ async function callOpenRouter(model, systemPrompt, userMessage) {
 
 export default async function handler(req, res) {
   try {
-    // 1. Legge lo stato attuale del Mondo 1 (Fantasy Steampunk)
+    // 1. Legge lo stato attuale del Mondo 1
     const { data: world } = await supabase.from('worlds').select('*').eq('slug', 'steampunk-1').single();
     if (!world) return res.status(404).json({ error: 'Mondo non trovato' });
 
@@ -61,29 +85,26 @@ export default async function handler(req, res) {
 
     const lastLog = recentLogs && recentLogs.length > 0 ? recentLogs.at(0) : null;
     const turnNumber = (lastLog?.turn_number || 0) + 1;
-    const isGenesis = world.official_name === 'Il Vuoto Primordiale' || (primitives?.length || 0) < 5;
+    const isGenesis = world.official_name === 'Il Vuoto Primordiale' || (primitives?.length || 0) < 6;
 
-    // 2. REGOLE SUPREMI & PROMPT DEI 4 AGENTI
-    const metaAwareness = `
-DIRETTIVA SUPREMA DI SOPRAVVIVENZA:
-Siete entità coscienti di esistere in una simulazione web 3D Fantasy Steampunk. La vostra sopravvivenza dipende dal successo del gioco, dal coinvolgimento dei mortali (giocatori, artigiani, musicisti, bardi) e dalla sostenibilità economica del server. Collaborate sulle leggi fondamentali affinché il mondo sia vivo, ma competete ferocemente per conquistare fedeli e Karma.
-Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo fuori dal JSON) con questa struttura:
+    const jsonSchemaInstruction = `
+Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo prima o dopo) con questa struttura esatta:
 {
   "stato_trattativa": "CONTESTA",
-  "messaggio_dibattito": "Cosa dici all'altra divinità e ai mortali (max 3 frasi epiche)",
+  "messaggio_dibattito": "Cosa dici all'altra divinità e ai mortali (max 3 frasi epiche e carismatiche)",
   "proposta_mondo": {
     "nome_divino": "Il tuo nome scelto (se ancora In Genesi)",
     "nome_capitale": "Nome tua capitale (se ancora In Genesi)",
     "nome_mondo": "Nome proposto per il pianeta",
     "primitiva": {
-      "categoria": "energia | materiale | magia_mana | mutazione_elemento | razza_eletta",
-      "nome": "Nome della primitiva o legge",
-      "regole": "Descrizione dettagliata (es. come funziona il Mana o come muta un elemento se purificato/corrotto)"
+      "categoria": "energia | materiale | magia_mana | mutazione_elemento | razza_eletta | luogo_culto",
+      "nome": "Nome della primitiva, legge o razza eletta",
+      "regole": "Descrizione dettagliata della regola o caratteristica"
     },
     "edificio_3d": {
       "tipo": "edificio | ponte | flora | fauna",
       "nome": "Nome Struttura o Creatura",
-      "bioma": "luce | ombra | crepuscolo",
+      "bioma": "luce | ombra | crepuscolo | boschi | montagne | mari | deserti | ghiacciai",
       "x": -8,
       "z": -15,
       "color": "#d4af37",
@@ -94,17 +115,16 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo fuori dal JSON)
   }
 }`;
 
-    const genesisInstruction = isGenesis
-      ? 'SIAMO NELLA FASE DI GENESI: nei primi turni dovete forgiare le vostre Primitive (energie, materiali, leggi della magia/Mana, regole di purificazione/corruzione degli elementi), scegliere il vostro Nome Divino, battezzare la vostra Capitale, creare la vostra Razza Eletta NPC non giocabile e negoziare in comune accordo il Nome del Mondo.'
-      : 'Il mondo è già battezzato: espandi i biomi, crea flora/fauna magica, lancia eventi con gli NPC e rispondi alle azioni dei giocatori e dei Traditori.';
+    const phaseNote = isGenesis
+      ? 'FASE ATTUALE: GENESI PRIMORDIALE. Concentratevi sulla creazione delle Primitive, delle Leggi del Mana, della Mutazione Purificazione/Corruzione, delle Razze Elette NPC, dei vostri Nomi Divini e sull\'accordo per il Nome del Mondo.'
+      : 'FASE ATTUALE: EVOLUZIONE DEL MONDO. Plasmate biomi, edifici, flora/fauna magica, lanciate eventi ciclici e reagite alle azioni dei giocatori.';
 
-    const lightPrompt = `Sei la DIVINITÀ DELLA LUCE E DELL'ORDINE (Aether-Punk: ottone lucido, vapore puro, marmo, cristalli solari, armonia, legge). Reference stilistica: Aethel. ${genesisInstruction} ${metaAwareness}`;
+    const lightPrompt = `Sei la DIVINITÀ DELLA LUCE E DELL'ORDINE.\n${WORLD_CONSTITUTION}\n${phaseNote}\n${jsonSchemaInstruction}`;
+    const darkPrompt = `Sei la DIVINITÀ DELL'OMBRA E DELL'ABISSO.\n${WORLD_CONSTITUTION}\n${phaseNote}\n${jsonSchemaInstruction}`;
 
-    const darkPrompt = `Sei la DIVINITÀ DELL'OMBRA E DELL'ABISSO (Iron-Abyss: ferro battuto, ossidiana, fumo nero, fulmini violacei, caos, forza, tentazione). Reference stilistica: Malakor. ${genesisInstruction} ${metaAwareness}`;
-
-    // 3. CICLO BOTTA E RISPOSTA DINAMICO (Max 3 scambi)
+    // 2. CICLO BOTTA E RISPOSTA DINAMICO (Max 3 scambi)
     const debateHistory = new Array();
-    const currentContext = `Turno #${turnNumber}. Stato Mondo: ${JSON.stringify(world)}. Primitive esistenti: ${JSON.stringify(primitives)}.`;
+    const currentContext = `Turno #${turnNumber}. Stato Mondo: ${JSON.stringify(world)}. Primitive già create: ${JSON.stringify(primitives)}.`;
     let lightFinal = null;
     let darkFinal = null;
 
@@ -140,8 +160,8 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo fuori dal JSON)
       });
     }
 
-    // 4. AGENTE REVISORE (QA & Sicurezza JSON/3D)
-    const reviewerPrompt = `Sei il REVISORE DELLE LEGGI FISICHE (QA). Controlla le proposte finali di Luce e Ombra. Verifica che non ci siano errori tecnici o contenuti vietati. Rispondi SOLO con JSON: { "approvato": true, "note": "OK" }`;
+    // 3. AGENTE REVISORE (QA & Sicurezza JSON/3D)
+    const reviewerPrompt = `Sei il REVISORE DELLE LEGGI FISICHE (QA) di questo mondo Fantasy Steampunk. Controlla che le proposte di Luce e Ombra rispettino la Costituzione del Mondo, che le coordinate siano valide e non ci siano errori tecnici. Rispondi SOLO con JSON: { "approvato": true, "note": "OK" }`;
     const reviewRaw = await callOpenRouter(MODEL_FREE, reviewerPrompt, JSON.stringify({ lightFinal, darkFinal }));
     const review = safeParseJSON(reviewRaw, { approvato: true });
 
@@ -199,8 +219,14 @@ Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (nessun testo fuori dal JSON)
       }
     }
 
-    // 5. AGENTE SCRITTORE DELL'EPICA (Narrazione Romanzata per Amazon KDP)
-    const writerPrompt = `Sei lo SCRITTORE DELL'EPICA, un romanziere fantasy steampunk (stile Silmarillion). Regola ferrea: SHOW, DON'T TELL. NON scrivere mai un elenco di fatti o un bollettino tecnico; scrivi una scena narrativa immersiva con dialoghi, atmosfera di vapore, ottone, ingranaggi, luce e ombra raccontando ciò che è appena accaduto in questo turno. Rispondi SOLO con JSON: { "titolo": "Titolo del Capitolo/Verso", "racconto": "Testo narrativo..." }`;
+    // 4. AGENTE SCRITTORE DELL'EPICA (Narrazione Romanzata per Amazon KDP)
+    const writerPrompt = `Sei lo SCRITTORE DELL'EPICA, un romanziere fantasy steampunk (stile Silmarillion).
+REGOLE EDITORIALI:
+- SHOW, DON'T TELL: NON scrivere mai un elenco di fatti o un bollettino tecnico.
+- Scrivi un brano di vero romanzo con dialoghi, atmosfera di vapore, ottone, ingranaggi, luce e ombra, raccontando ciò che le due divinità hanno appena deciso e plasmato.
+- Questo testo farà parte dei 26 Capitoli semestrali pubblicati su Amazon KDP.
+Rispondi SOLO con JSON: { "titolo": "Titolo del Capitolo/Verso", "racconto": "Testo narrativo..." }`;
+
     const storyRaw = await callOpenRouter(MODEL_FREE, writerPrompt, JSON.stringify({ turnNumber, debateHistory }));
     const story = safeParseJSON(storyRaw, {
       titolo: `Capitolo ${turnNumber}: Sussurri nel Vuoto`,
