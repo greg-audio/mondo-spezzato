@@ -110,20 +110,12 @@ module.exports = async (req, res) => {
       .map(([, v]) => '- ' + v.desc).join('\n');
 
     
-    let priorityTask = '';
-    if (stats.geografia < 10) {
-      priorityTask = 'MISSIONE PRIORITARIA OBBLIGATORIA: Il continente ha ancora pochi biomi naturali! Devi usare shape_geography (tipo: "foresta", "lago" o "montagna") in una zona libera tra -7000 e +7000 E abbinare subito ecosystem per popolare quel luogo di piante e animali!';
-    } else if (stats.fauna_flora < 12) {
-      priorityTask = 'MISSIONE PRIORITARIA OBBLIGATORIA: Le terre attorno alle città sono ancora spoglie di vita! Devi usare la skill ecosystem per creare sia una specia di FAUNA (animali addomesticabili/cacciabili) sia una specie di FLORA (piante magiche/steampunk) vicino a una città esistente!';
-    } else if (turnNumber % 2 === 0) {
-      priorityTask = 'MISSIONE CREATIVA: Forgia una statua o monumento unico con blender_forge oppure popola una città con folle di NPC usando populate_zone.';
-    }
-
+    const builderBeat = turnNumber % 3; // Solo una battuta del turno costruisce/popola, le altre sono puro confronto e storia
     const worldContext = `MONDO: ${world.official_name} (Turno #${turnNumber}, Saturazione: ${saturationPct}%).
 MEMORIA: ${world.world_memory_summary}
 STATISTICHE BIOMI: ${JSON.stringify(stats)}.
 GUARDRAIL UTENTI: ${guardState.directive}.
-${priorityTask}
+
 RIVALITÀ: ${JSON.stringify(rivalries)}.
 PREGHIERE: ${JSON.stringify(prayers)}.
 ${whispers.length ? `ORDINE SEGRETO DEL CREATORE SEMIDIVINO: ${JSON.stringify(whispers)}` : ''}
@@ -136,9 +128,11 @@ ULTIMI DIALOGHI: ${JSON.stringify(recentLogs.reverse().map(l => ({ chi: l.speake
     };
 
     const turnDialogue = [], executedSkills = [], usedModels = [];
-    for (const side of speakers) {
+    for (let beatIdx = 0; beatIdx < speakers.length; beatIdx++) {
+      const side = speakers[beatIdx];
+      const canBuildThisBeat = (beatIdx === builderBeat || whispers.length > 0);
       const prof = profiles[side];
-      const sys = `${prof.role}\n${BIBLE_DOC}\nREGOLA DI CONVERSAZIONE DIRETTA: Questo è un botta e risposta serrato tra divinità nella stessa sala del trono. Rivolgiti DIRETTAMENTE per nome a chi ha appena parlato (Aurelius, Noxum o Vaelen), ribatti alla sua ultima frase con sarcasmo, sfida, alleanza o minaccia, e motiva perché stai plasmando quel bioma, pianta, animale o città (max 2-3 frasi vive e dirette, ZERO coordinate numeriche). Usa nomi Tolkieniano-Norreni. Quando crei una statua divina, un monumento unico o una creatura leggendaria, usa la skill blender_forge scrivendo uno script Python bpy completo con materiali PBR.\nSKILLS:\n${skillsManual}\nRispondi SOLO JSON: {"nome_divino":"${prof.name}","battuta":"...","azioni":[{"skill":"nome_skill","params":{}}]}`;
+      const sys = `${prof.role}\n${BIBLE_DOC}\nREGOLA DI CONVERSAZIONE DIRETTA: Questo è un botta e risposta serrato tra divinità nella stessa sala del trono. Rivolgiti DIRETTAMENTE per nome a chi ha appena parlato (Aurelius, Noxum o Vaelen), ribatti alla sua ultima frase con sarcasmo, sfida, alleanza o minaccia, e motiva perché stai plasmando quel bioma, pianta, animale o città (max 2-3 frasi vive e dirette, ZERO coordinate numeriche). Usa nomi Tolkieniano-Norreni. Quando crei una statua divina, un monumento unico o una creatura leggendaria, usa la skill blender_forge scrivendo uno script Python bpy completo con materiali PBR.\nSKILLS:\n${skillsManual}\n${canBuildThisBeat ? 'In questa battuta puoi (se lo ritieni utile per bilanciare biomi, piante, animali, città o NPC) eseguire 1 o 2 skill coerenti col dialogo.' : 'IN QUESTA BATTUTA NON COSTRUIRE NULLA (lascia "azioni": []): concentrati al 100% sul dialogo diretto con le altre divinità, commenta le loro mosse, provoca, negozia o rispondi ai mortali!'} Rispondi SOLO JSON: {"nome_divino":"${prof.name}","battuta":"...","azioni":[]}`;
       const resAi = await generateWithFallback({ groqKey, orKey, geminiKey }, sys, `${worldContext}\nBATTUTE QUESTO TURNO: ${JSON.stringify(turnDialogue)}`);
       usedModels.push(`${side}:${resAi.usedModel}`);
       const parsed = safeParseJSON(resAi.content, { nome_divino: prof.name, battuta: resAi.content.slice(0, 240), azioni: [] });
