@@ -358,11 +358,12 @@ renderEntity3D({ name: '☀️ Altare Supremo di Aurelius Solis', entity_type: '
 renderEntity3D({ name: '🌑 Cattedrale Nera di Noxum Obsidian', entity_type: 'citta_centro', created_by: 'dark', pos_x: 0, pos_z: 7500, visual_params: { stile: 'gotico_steampunk', is_city_hub: true, color: '#9b30ff' } });
 
 const keys = {};
-let camAngle = 0, camPitch = 0.44, isDragging = false, prevX = 0, prevY = 0, joyX = 0, joyY = 0;
+let camAngle = 0, camPitch = 0.44, camDist = 10.5, isDragging = false, prevX = 0, prevY = 0, joyX = 0, joyY = 0;
 
 window.addEventListener('keydown', e => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) keys[e.key.toLowerCase()] = true; });
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-renderer.domElement.addEventListener('mousedown', e => { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+window.addEventListener('mousedown', e => { if (e.target.closest('.panel, .modal, button, select, input, textarea')) return; isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+window.addEventListener('wheel', e => { if (e.target.closest('.modal')) return; camDist = Math.max(4, Math.min(35, camDist + e.deltaY * 0.01)); }, { passive: true });
 window.addEventListener('mouseup', () => isDragging = false);
 window.addEventListener('mousemove', e => { if (!isDragging) return; camAngle -= (e.clientX - prevX) * 0.007; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.clientY - prevY) * 0.005)); prevX = e.clientX; prevY = e.clientY; });
 renderer.domElement.addEventListener('touchstart', e => { isDragging = true; prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
@@ -435,7 +436,7 @@ function updateMovement() {
     myPetMesh.position.x += (myAvatarMesh.position.x + 2.2 - myPetMesh.position.x) * 0.05;
     myPetMesh.position.z += (myAvatarMesh.position.z + 2.2 - myPetMesh.position.z) * 0.05;
   }
-  const dist = 10.5;
+  const dist = camDist;
   camera.position.set(myAvatarMesh.position.x + Math.sin(camAngle) * dist * Math.cos(camPitch), myAvatarMesh.position.y + 1.8 + Math.sin(camPitch) * dist, myAvatarMesh.position.z + Math.cos(camAngle) * dist * Math.cos(camPitch));
   camera.lookAt(myAvatarMesh.position.x, myAvatarMesh.position.y + 1.8, myAvatarMesh.position.z);
 
