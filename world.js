@@ -188,6 +188,7 @@ function buildAvatarMesh(dna, equipped = {}, labelText = '') {
   const mScale = sil === 'nanica' || sil === 'orchesca' || sil === 'golem' ? 1.24 : (Number(dna.muscolosita) || 1.0);
   group.scale.set(mScale, hScale, mScale);
   if (labelText) { const lbl = makeLabel(labelText, dna.color || '#ffd700'); lbl.position.y = 2.95; lbl.scale.set(3.4, 0.65, 1); group.add(lbl); }
+  if (window.GLBSystem) GLBSystem.attachRealModel(group, dna);
   return group;
 }
 
@@ -421,10 +422,12 @@ function updateMovement() {
     myAvatarMesh.rotation.y = Math.atan2(dx, dz);
     if (!checkCollision(myAvatarMesh.position.x + dx, myAvatarMesh.position.z)) myAvatarMesh.position.x += dx;
     if (!checkCollision(myAvatarMesh.position.x, myAvatarMesh.position.z + dz)) myAvatarMesh.position.z += dz;
+    if (myAvatarMesh.userData.walkAct && myAvatarMesh.userData.idleAct) { myAvatarMesh.userData.idleAct.stop(); myAvatarMesh.userData.walkAct.play(); }
     const swing = Math.sin(Date.now() * 0.013) * 0.58;
     myAvatarMesh.userData.legL.rotation.x = swing; myAvatarMesh.userData.legR.rotation.x = -swing;
     myAvatarMesh.userData.armL.rotation.x = -swing * 0.8; myAvatarMesh.userData.armR.rotation.x = swing * 0.8;
   } else {
+    if (myAvatarMesh.userData.walkAct && myAvatarMesh.userData.idleAct) { myAvatarMesh.userData.walkAct.stop(); myAvatarMesh.userData.idleAct.play(); }
     myAvatarMesh.userData.legL.rotation.x = 0; myAvatarMesh.userData.legR.rotation.x = 0;
     myAvatarMesh.userData.armL.rotation.x = 0; myAvatarMesh.userData.armR.rotation.x = 0;
   }
@@ -755,6 +758,7 @@ async function initGame() {
 
 function animate() {
   requestAnimationFrame(animate);
+  if (window.GLBSystem) GLBSystem.updateAll(0.016);
   updateMovement(); drawMinimap();
   if (!window._lastHud || Date.now() - window._lastHud > 1000) { window._lastHud = Date.now(); const cyc = getCelestialCycle(); const wTxt = document.getElementById('wallet-hud')?.innerText || '0 Oro 25 Arg 0 Ram'; document.getElementById('cycle-status').innerHTML = `${cyc.phase} | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">${wTxt}</span>`; }
   animatedEntities.forEach(a => {
