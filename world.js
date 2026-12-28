@@ -29,6 +29,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 if (window.HQGraphics) HQGraphics.initToneMapping(renderer);
 renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; renderer.domElement.style.display = 'block'; container.appendChild(renderer.domElement);
 camera.position.set(0, 5.5, 74);
+camera.position.set(0, 5.5, 74);
 const orbitCtrl = THREE.OrbitControls ? new THREE.OrbitControls(camera, renderer.domElement) : null;
 if (orbitCtrl) { orbitCtrl.enableDamping = true; orbitCtrl.dampingFactor = 0.08; orbitCtrl.maxPolarAngle = Math.PI * 0.48; orbitCtrl.minDistance = 4; orbitCtrl.maxDistance = 45; }
 
@@ -344,6 +345,18 @@ function renderEntity3D(ent) {
     interactiveEntities.push({ ent, mesh: g }); return;
   }
 
+  if (vp.glb_url && THREE.GLTFLoader) {
+    const loader = new THREE.GLTFLoader();
+    loader.load(vp.glb_url, gltf => {
+      const m = gltf.scene;
+      const sc = Number(vp.scala) || 1.5;
+      m.scale.set(sc, sc, sc);
+      m.position.set(ent.pos_x, 0, ent.pos_z);
+      const lbl = makeLabel(ent.name, col); lbl.position.y = 8; m.add(lbl);
+      scene.add(m);
+    });
+    return;
+  }
   if (vp.procedural_script) {
     const g = new THREE.Group();
     try {
