@@ -749,7 +749,7 @@ function animate() {
     if (a.rotX) a.mesh.rotation.x += a.rotX;
     if (a.rotY) a.mesh.rotation.y += a.rotY;
     if (a.rotZ) a.mesh.rotation.z += a.rotZ;
-    if (a.patrolOriginX !== undefined) {
+    if (a.patrolOriginX !== undefined) { const dPlayer = Math.hypot(a.patrolOriginX - myAvatarMesh.position.x, a.patrolOriginZ - myAvatarMesh.position.z); a.mesh.visible = dPlayer < 320; if (!a.mesh.visible) return;
       const t = Date.now() * 0.0006 + a.phase;
       a.mesh.position.x = a.patrolOriginX + Math.cos(t) * 6; a.mesh.position.z = a.patrolOriginZ + Math.sin(t) * 6; a.mesh.rotation.y = -t;
     }
