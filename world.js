@@ -1,3 +1,4 @@
+window.onerror = (m, s, l) => { const el = document.getElementById('deities-subtitle'); if (el) el.innerText = '⚠️ JS Err L' + l + ': ' + m; };
 const SUPABASE_URL = "https://enjqvmvydhzyrjkxazfn.supabase.co";
 const SUPABASE_ANON_KEY = 'sb_publishable_QLIgu_drujSyC3pbmEKyCw_ie-kLrdS';
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -380,8 +381,8 @@ function getCelestialCycle() {
   moonOrb.position.set(myAvatarMesh.position.x - Math.cos(angle) * 900, -sunY * 900, myAvatarMesh.position.z + 400);
   sunLight.position.copy(sunOrb.position);
   if (sunY > 0.25) { scene.background.setHex(0x282138); hemiLight.intensity = 1.1; sunLight.intensity = 1.25; return { phase: '☀️ Giorno', bonusText: '+20% Forza Luce | -15% Ombra' }; }
-  if (sunY < -0.25) { scene.background.setHex(0x0b0714); hemiLight.intensity = 0.55; sunLight.intensity = 0.25; return { phase: '🌑 Notte', bonusText: '+20% Forza & Mana Ombra | -15% Luce' }; }
-  scene.background.setHex(0x1f142b); hemiLight.intensity = 0.85; sunLight.intensity = 0.7; return { phase: '🌆 Crepuscolo', bonusText: '+30% Potere Crepuscolo & Traditori' };
+  if (sunY < -0.25) { scene.background.setHex(0x1f2942); hemiLight.intensity = 1.25; sunLight.intensity = 1.1; return { phase: '🌑 Notte', bonusText: '+20% Forza & Mana Ombra | -15% Luce' }; }
+  scene.background.setHex(0x2d2442); hemiLight.intensity = 1.35; sunLight.intensity = 1.2; return { phase: '🌆 Crepuscolo', bonusText: '+30% Potere Crepuscolo & Traditori' };
 }
 
 function updateHUDWallet() {
@@ -694,8 +695,15 @@ async function triggerImmediateTurn(forceChapter) {
 }
 
 async function initGame() {
+  const sub = document.getElementById('deities-subtitle');
+  if (sub) sub.innerText = '⏳ Connessione a Supabase in corso...';
   await initAuthAndProfile();
-  const { data: world, error: wErr } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single(); if (wErr || !world) { document.getElementById('deities-subtitle').innerText = '⚠️ Errore connessione DB: ' + (wErr?.message || 'Mondo non trovato'); return; }
+  let world = null;
+  try {
+    const res = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
+    if (res.error && sub) sub.innerText = '⚠️ DB Err: ' + res.error.message;
+    world = res.data;
+  } catch (e) { if (sub) sub.innerText = '⚠️ Net Err: ' + e.message; } if (wErr || !world) { document.getElementById('deities-subtitle').innerText = '⚠️ Errore connessione DB: ' + (wErr?.message || 'Mondo non trovato'); return; }
   if (!world) return;
   currentWorld = world;
   document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
@@ -706,7 +714,7 @@ async function initGame() {
     document.getElementById('bal-dark').style.width = (world.territory_balance.dark || 33) + '%';
   }
   const { data: ents } = await supabaseClient.from('world_entities').select('*').eq('world_id', world.id);
-  if (ents) ents.forEach(renderEntity3D);
+  if (ents) { ents.forEach(renderEntity3D); const sub = document.getElementById('deities-subtitle'); if (sub) sub.innerText += ' | 📦 ' + ents.length + ' luoghi/NPC'; }
 
   const { data: races } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', world.id).eq('category', 'razza_giocabile');
   const sel = document.getElementById('race-select');
