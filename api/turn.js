@@ -122,6 +122,7 @@ module.exports = async (req, res) => {
       .filter(([, v]) => v.attuali < v.max)
       .map(([k, v]) => `${k}: ${v.attuali}/${v.max}`)
       .join(', ');
+    const bal = world.territory_balance || { light: 34, dark: 33, twilight: 33 };
     const firstSpeaker = prayers[0]?.target_deity && ['light','dark','twilight'].includes(prayers[0].target_deity)
       ? prayers[0].target_deity
       : (bal.dark > bal.light ? 'light' : bal.light > bal.dark ? 'dark' : 'twilight');
@@ -134,7 +135,6 @@ module.exports = async (req, res) => {
 
     
     // Stato d'animo e impulso calcolati dagli eventi reali (preghiere, equilibrio, rivalità, festa, ordine Creatore)
-    const bal = world.territory_balance || { light: 34, dark: 33, twilight: 33 };
     const dynamicMoods = {
       light: prayers.some(p => p.target_deity === 'light')
         ? 'COMMOSSO E VIGILE (Un mortale ha pregato al tuo altare: ascolta e rispondi al suo appello!)'
