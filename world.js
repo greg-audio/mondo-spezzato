@@ -743,8 +743,7 @@ async function initGame() {
 function animate() {
   requestAnimationFrame(animate);
   updateMovement(); drawMinimap();
-  const cyc = getCelestialCycle();
-  document.getElementById('cycle-status').innerHTML = `${cyc.phase} | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">${document.getElementById('wallet-hud')?.innerText || '0 Oro 25 Arg 0 Ram'}</span>`;
+  if (!window._lastHud || Date.now() - window._lastHud > 1000) { window._lastHud = Date.now(); const cyc = getCelestialCycle(); const wTxt = document.getElementById('wallet-hud')?.innerText || '0 Oro 25 Arg 0 Ram'; document.getElementById('cycle-status').innerHTML = `${cyc.phase} | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">${wTxt}</span>`; }
   animatedEntities.forEach(a => {
     if (a.rotX) a.mesh.rotation.x += a.rotX;
     if (a.rotY) a.mesh.rotation.y += a.rotY;
