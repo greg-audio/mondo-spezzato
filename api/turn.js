@@ -95,15 +95,15 @@ module.exports = async (req, res) => {
     const guardState = await GUARD.evaluate({ sb: (p,m,b) => sbFetch(sbUrl,sbKey,p,m,b), wid: world.id, entities, prayers, balance: world.territory_balance });
 
     const stats = {
-      citta: { attuali: entities.filter(e => e.entity_type.includes('citta') || e.entity_type === 'insediamento').length, max: 8 },
-      montagne: { attuali: entities.filter(e => e.entity_type === 'geografia_montagna').length, max: 12 },
-      laghi_mari: { attuali: entities.filter(e => e.entity_type === 'geografia_lago' || e.entity_type === 'geografia_mare').length, max: 8 },
-      foreste: { attuali: entities.filter(e => e.entity_type === 'geografia_foresta').length, max: 10 },
-      animali: { attuali: entities.filter(e => e.entity_type === 'fauna').length, max: 20 },
-      piante: { attuali: entities.filter(e => e.entity_type === 'flora').length, max: 20 },
-      npc: { attuali: entities.filter(e => e.entity_type.startsWith('npc_')).length, max: 250 },
-      razze: { attuali: primitives.filter(p => p.category === 'razza_giocabile').length, max: 10 },
-      oggetti: { attuali: items.length, max: 24 }
+      citta: { attuali: entities.filter(e => e.entity_type.includes('citta') || e.entity_type === 'insediamento').length, max: 128 },
+      montagne: { attuali: entities.filter(e => e.entity_type === 'geografia_montagna').length, max: 192 },
+      laghi_mari: { attuali: entities.filter(e => e.entity_type === 'geografia_lago' || e.entity_type === 'geografia_mare').length, max: 128 },
+      foreste: { attuali: entities.filter(e => e.entity_type === 'geografia_foresta').length, max: 160 },
+      animali: { attuali: entities.filter(e => e.entity_type === 'fauna').length, max: 320 },
+      piante: { attuali: entities.filter(e => e.entity_type === 'flora').length, max: 320 },
+      npc: { attuali: entities.filter(e => e.entity_type.startsWith('npc_')).length, max: 4000 },
+      razze: { attuali: primitives.filter(p => p.category === 'razza_giocabile').length, max: 160 },
+      oggetti: { attuali: items.length, max: 96 }
     };
 
     const ratios = Object.values(stats).map(s => Math.min(1, s.attuali / s.max));
