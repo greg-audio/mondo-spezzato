@@ -27,7 +27,7 @@ const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerH
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 if (window.HQGraphics) HQGraphics.initToneMapping(renderer);
-container.appendChild(renderer.domElement);
+renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; renderer.domElement.style.display = 'block'; container.appendChild(renderer.domElement);
 
 const hemiLight = new THREE.HemisphereLight(0xfff2cc, 0x261a3d, 0.9);
 scene.add(hemiLight);
@@ -362,21 +362,20 @@ let camAngle = 0, camPitch = 0.44, camDist = 10.5, isDragging = false, prevX = 0
 
 window.addEventListener('keydown', e => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) keys[e.key.toLowerCase()] = true; });
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-document.addEventListener('pointerdown', e => {
-  if (e.target.closest('.panel, .modal, button, select, input, textarea, #joy-zone, #minimap')) return;
-  isDragging = true; prevX = e.clientX; prevY = e.clientY;
-});
-document.addEventListener('pointerup', () => { isDragging = false; });
-document.addEventListener('pointermove', e => {
+const startCamDrag = (cx, cy) => { isDragging = true; prevX = cx; prevY = cy; };
+const moveCamDrag = (cx, cy) => {
   if (!isDragging) return;
-  camAngle -= (e.clientX - prevX) * 0.007;
-  camPitch = Math.max(0.15, Math.min(1.15, camPitch + (e.clientY - prevY) * 0.005));
-  prevX = e.clientX; prevY = e.clientY;
-});
-document.addEventListener('wheel', e => {
-  if (e.target.closest('.modal')) return;
-  camDist = Math.max(4, Math.min(35, camDist + e.deltaY * 0.01));
-}, { passive: true });
+  camAngle -= (cx - prevX) * 0.008;
+  camPitch = Math.max(0.15, Math.min(1.15, camPitch + (cy - prevY) * 0.006));
+  prevX = cx; prevY = cy;
+};
+container.onmousedown = e => startCamDrag(e.clientX, e.clientY);
+window.onmouseup = () => { isDragging = false; };
+window.onmousemove = e => moveCamDrag(e.clientX, e.clientY);
+container.ontouchstart = e => { if (e.touches[0]) startCamDrag(e.touches[0].clientX, e.touches[0].clientY); };
+window.ontouchend = () => { isDragging = false; };
+window.ontouchmove = e => { if (e.touches[0]) moveCamDrag(e.touches[0].clientX, e.touches[0].clientY); };
+window.onwheel = e => { if (!e.target.closest('.modal')) camDist = Math.max(4, Math.min(38, camDist + e.deltaY * 0.012)); };
 window.addEventListener('touchend', () => isDragging = false);
 window.addEventListener('touchmove', e => { if (!isDragging) return; camAngle -= (e.touches[0].clientX - prevX) * 0.008; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006)); prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
 
@@ -762,6 +761,12 @@ async function initGame() {
   });
   sel.onchange = () => renderDynamicRaceControls(sel.value.split('|')[0]);
 
+  setInterval(async () => {
+    if (!currentWorld) return;
+    const { data: ents } = await supabaseClient.from('world_entities').select('*').eq('world_id', currentWorld.id);
+    if (ents) ents.forEach(e => { if (!worldEntitiesList.some(old => old.id === e.id)) renderEntity3D(e); });
+    if (document.getElementById('modal-comics')?.classList.contains('active')) openModal('modal-comics');
+  }, 20000);
   supabaseClient.channel('world-v7')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'world_entities' }, p => {
       if (p.new.world_id === world.id && !worldEntitiesList.some(e => e.id === p.new.id)) renderEntity3D(p.new);
