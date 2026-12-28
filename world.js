@@ -1,4 +1,4 @@
-const SUPABASE_URL = "https://" + String.fromCharCode(101,110,106,113,118,109,118,121,100,104,122,121,114,106,107,120,97,122,102,110,46,115,117,112,97,98,97,115,101,46,99,111);
+const SUPABASE_URL = "https://enjqvmvydhzyrjkxazfn.supabase.co";
 const SUPABASE_ANON_KEY = 'sb_publishable_QLIgu_drujSyC3pbmEKyCw_ie-kLrdS';
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -695,7 +695,7 @@ async function triggerImmediateTurn(forceChapter) {
 
 async function initGame() {
   await initAuthAndProfile();
-  const { data: world } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
+  const { data: world, error: wErr } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single(); if (wErr || !world) { document.getElementById('deities-subtitle').innerText = '⚠️ Errore connessione DB: ' + (wErr?.message || 'Mondo non trovato'); return; }
   if (!world) return;
   currentWorld = world;
   document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
