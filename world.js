@@ -28,6 +28,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 if (window.HQGraphics) HQGraphics.initToneMapping(renderer);
 renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; renderer.domElement.style.display = 'block'; container.appendChild(renderer.domElement);
+camera.position.set(0, 5.5, 74);
 const orbitCtrl = THREE.OrbitControls ? new THREE.OrbitControls(camera, renderer.domElement) : null;
 if (orbitCtrl) { orbitCtrl.enableDamping = true; orbitCtrl.dampingFactor = 0.08; orbitCtrl.maxPolarAngle = Math.PI * 0.48; orbitCtrl.minDistance = 4; orbitCtrl.maxDistance = 45; }
 
@@ -442,8 +443,8 @@ function updateMovement() {
     const speed = (keys['shift'] || sprintActive) ? 3.6 : 0.45;
     const dx = (vx / len) * speed, dz = (vz / len) * speed;
     myAvatarMesh.rotation.y = Math.atan2(dx, dz);
-    if (!checkCollision(myAvatarMesh.position.x + dx, myAvatarMesh.position.z)) myAvatarMesh.position.x += dx;
-    if (!checkCollision(myAvatarMesh.position.x, myAvatarMesh.position.z + dz)) myAvatarMesh.position.z += dz;
+    if (!checkCollision(myAvatarMesh.position.x + dx, myAvatarMesh.position.z)) { myAvatarMesh.position.x += dx; if (orbitCtrl) camera.position.x += dx; }
+    if (!checkCollision(myAvatarMesh.position.x, myAvatarMesh.position.z + dz)) { myAvatarMesh.position.z += dz; if (orbitCtrl) camera.position.z += dz; }
     if (myAvatarMesh.userData.walkAct && myAvatarMesh.userData.idleAct) { myAvatarMesh.userData.idleAct.stop(); myAvatarMesh.userData.walkAct.play(); }
     const swing = Math.sin(Date.now() * 0.013) * 0.58;
     myAvatarMesh.userData.legL.rotation.x = swing; myAvatarMesh.userData.legR.rotation.x = -swing;
@@ -467,7 +468,7 @@ function updateMovement() {
   }
 }
 
-function teleportTo(x, z) { myAvatarMesh.position.set(x, 0, z); }
+function teleportTo(x, z) { myAvatarMesh.position.set(x, 0, z); if (orbitCtrl) camera.position.set(x, 5.5, z + 9); }
 
 async function interactNearby() {
   const near = interactiveEntities.find(it => Math.hypot(it.ent.pos_x - myAvatarMesh.position.x, it.ent.pos_z - myAvatarMesh.position.z) < 14);
