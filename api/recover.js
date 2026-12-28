@@ -9,7 +9,7 @@ async function sbFetch(url, key, endpoint, method = 'GET', body = null) {
 }
 
 module.exports = async (req, res) => {
-  const sbUrl = process.env.SUPABASE_URL;
+  const sbUrl = "https://enjqvmvydhzyrjkxazfn.supabase.co";
   const sbKey = process.env.SUPABASE_SERVICE_KEY;
   if (!sbUrl || !sbKey) return res.status(500).json({ error: 'Env mancanti' });
 
