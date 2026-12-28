@@ -2,668 +2,753 @@ const SUPABASE_URL = "https://" + String.fromCharCode(101,110,106,113,118,109,11
 const SUPABASE_ANON_KEY = 'sb_publishable_QLIgu_drujSyC3pbmEKyCw_ie-kLrdS';
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-let currentWorld = null;
+let currentWorld = null, authUser = null;
 let myPlayerId = localStorage.getItem('ms_player_id') || crypto.randomUUID();
 localStorage.setItem('ms_player_id', myPlayerId);
 let myUsername = localStorage.getItem('ms_username') || ('Viandante_' + Math.floor(1000 + Math.random() * 9000));
-let myDNA = JSON.parse(localStorage.getItem('ms_dna') || '{"race":"Umano","hair":"corti","beard":"nessuna","horns":"nessuna","color":"#00ffff","isArtifact":false}');
+let myProfile = { role: 'player', copper_balance: 2500, p2p_bandwidth_active: false };
+let myDNA = JSON.parse(localStorage.getItem('ms_dna') || '{"race":"Umano","silhouette":"umana","occhi":"dorati","naso":"dritto","mento":"scolpito","capelli":"chioma_fluente","tatuaggi":"rune_solari","extra":"nessuno","altezza":1.0,"muscolosita":1.0,"color":"#00ffff","isArtifact":false}');
+let myEquipped = JSON.parse(localStorage.getItem('ms_equipped') || '{}');
+let myPet = JSON.parse(localStorage.getItem('ms_pet') || 'null');
+let worldItemsCatalog = [], worldEntitiesList = [];
 window._raceCatalog = {};
 
-let myAvatarMesh = null;
-const otherPlayers = {};
-const colliders = [];
-const animatedEntities = [];
+let myAvatarMesh = null, myPetMesh = null;
+const colliders = [], animatedEntities = [], interactiveEntities = [];
+let sprintActive = false;
 
-// 1. SCENA 3D & ILLUMINAZIONE
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x161024);
-scene.fog = new THREE.FogExp2(0x161024, 0.00085);
+scene.fog = new THREE.FogExp2(0x161024, 0.0008);
 
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3500);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3600);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
 container.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xfff2cc, 0x261a3d, 0.95));
-const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.0);
-sunLight.position.set(120, 260, -180);
+const hemiLight = new THREE.HemisphereLight(0xfff2cc, 0x261a3d, 0.9);
+scene.add(hemiLight);
+const sunLight = new THREE.DirectionalLight(0xfff0d4, 1.15);
+sunLight.castShadow = true;
 scene.add(sunLight);
 
-const lightGlow = new THREE.PointLight(0xffd700, 3.0, 900);
-lightGlow.position.set(0, 35, -7500);
-scene.add(lightGlow);
+const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(45, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffd700 }));
+const moonOrb = new THREE.Mesh(new THREE.SphereGeometry(38, 16, 16), new THREE.MeshBasicMaterial({ color: 0xb366ff }));
+scene.add(sunOrb, moonOrb);
 
-const darkGlow = new THREE.PointLight(0x9b30ff, 3.0, 900);
-darkGlow.position.set(0, 35, 7500);
-scene.add(darkGlow);
-
-// Stelle
-const starGeo = new THREE.BufferGeometry();
-const starPos = [];
-for (let i = 0; i < 800; i++) starPos.push((Math.random() - 0.5) * 4000, 80 + Math.random() * 350, (Math.random() - 0.5) * 4000);
-starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffeedd, size: 1.5 })));
-
-// 2. TOPOGRAFIA 20x20 KM (TERRAFERMA CONTINUA + MARI ESTERNI + FIUME CENTRALE + AFFLUENTI + LAGHI)
-function getWaterDepth(x, z) {
-  // Mari costieri solo oltre +-6800m
-  if (Math.abs(x) > 6800 || Math.abs(z) > 9200) return 14;
-  // Grande Fiume Principale (largo 80m: z tra -40 e +40)
-  if (Math.abs(z) < 40) return 6 * (1 - Math.abs(z) / 40);
-  // Fiume Affluente Nord-Ovest (scende da -7000 a 0 lungo x ~ -1800)
-  if (z < 0 && z > -7000 && Math.abs(x + 1800 - Math.sin(z * 0.0015) * 160) < 20) return 4;
-  // Fiume Affluente Sud-Est (risale da +7000 a 0 lungo x ~ +1800)
-  if (z > 0 && z < 7000 && Math.abs(x - 1800 - Math.sin(z * 0.0015) * 160) < 20) return 4;
-  // 3 Laghi interni ben definiti
-  const lakes = [[2600, -3600, 340], [-2600, 3600, 340], [1100, 420, 190]];
-  for (const [lx, lz, lr] of lakes) {
-    const d = Math.hypot(x - lx, z - lz);
-    if (d < lr) return 7 * (1 - d / lr);
-  }
-  return 0;
+function makePBRMaterial(matType, customHex) {
+  const col = new THREE.Color(customHex || '#d4af37');
+  if (matType === 'legno_cuoio' || matType === 'legno') return new THREE.MeshStandardMaterial({ color: customHex || 0x7c4d25, roughness: 0.85, metalness: 0.05 });
+  if (matType === 'lamiera') return new THREE.MeshStandardMaterial({ color: customHex || 0x4b5563, roughness: 0.45, metalness: 0.82 });
+  if (matType === 'marmo_acciaio' || matType === 'marmo') return new THREE.MeshStandardMaterial({ color: customHex || 0xf3efe6, roughness: 0.25, metalness: 0.45 });
+  if (matType === 'ossidiana') return new THREE.MeshStandardMaterial({ color: customHex || 0x1a1026, emissive: 0x3b0764, emissiveIntensity: 0.35, roughness: 0.18, metalness: 0.75 });
+  if (matType === 'cristallo_crepuscolo') return new THREE.MeshStandardMaterial({ color: customHex || 0x00e5ff, emissive: 0x006064, emissiveIntensity: 0.65, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.88 });
+  return new THREE.MeshStandardMaterial({ color: col, roughness: 0.28, metalness: 0.82 });
 }
 
-function getTerrainHeight(x, z) {
-  const depth = getWaterDepth(x, z);
-  if (depth > 0) return -depth;
-  // Corridoio pianeggiante lungo il fiume e lungo la Grande Strada Imperiale Nord-Sud (x tra -40 e +40)
-  const riverFlat = Math.min(1, Math.max(0, (Math.abs(z) - 42) / 280));
-  const roadFlat = Math.min(1, Math.max(0.15, (Math.abs(x) - 25) / 180));
-  const hills = Math.sin(x * 0.0012) * Math.cos(z * 0.0012) * 32 + Math.sin(x * 0.004 + z * 0.003) * 9;
-  const peaks = (Math.abs(x) > 3800 && Math.abs(x) < 6400) ? (Math.abs(Math.sin(x * 0.0009) * Math.cos(z * 0.0009)) * 115) : 0;
-  return Math.max(0.6, (hills + peaks) * riverFlat * roadFlat);
-}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), new THREE.MeshStandardMaterial({ color: 0x241e2e, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
 
-function createGroundTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#332d3d';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(212,175,55,0.06)' : 'rgba(15,12,22,0.22)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1600, 1600);
-  return tex;
-}
+const river = new THREE.Mesh(new THREE.PlaneGeometry(20000, 28), new THREE.MeshStandardMaterial({ color: 0x1565c0, emissive: 0x06213e, roughness: 0.15, metalness: 0.5 }));
+river.rotation.x = -Math.PI / 2; river.position.y = 0.03; scene.add(river);
 
-const groundGeo = new THREE.PlaneGeometry(20000, 20000, 220, 220);
-groundGeo.rotateX(-Math.PI / 2);
-const posAttr = groundGeo.attributes.position;
-const colors = [];
-for (let i = 0; i < posAttr.count; i++) {
-  const vx = posAttr.getX(i), vz = posAttr.getZ(i);
-  const vy = getTerrainHeight(vx, vz);
-  posAttr.setY(i, vy);
-  if (vy < 0) colors.push(0.06, 0.14, 0.25); // Fondale acqua
-  else if (vy < 1.8) colors.push(0.65, 0.58, 0.42); // Rive e spiagge sabbiose
-  else if (vy > 68) colors.push(vz < 0 ? 0.92 : 0.18, vz < 0 ? 0.94 : 0.09, vz < 0 ? 0.99 : 0.26); // Vette innevate / ossidiana
-  else if (vz < -1000) colors.push(0.28, 0.34, 0.22); // Praterie e boschi della Luce (Nord)
-  else if (vz > 1000) colors.push(0.20, 0.13, 0.26); // Terre crepuscolari/corrotte dell'Ombra (Sud)
-  else colors.push(0.25, 0.23, 0.30); // Pianura centrale dell'Eterno Crepuscolo
-}
-groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ map: createGroundTexture(), vertexColors: true, roughness: 0.88 }));
-scene.add(ground);
-
-// Superficie Acqua a livello y = -0.35 (sotto la terraferma che sta a y >= +0.6!)
-const waterPlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(20000, 20000),
-  new THREE.MeshStandardMaterial({ color: 0x1565c0, emissive: 0x072547, roughness: 0.15, metalness: 0.5, transparent: true, opacity: 0.86 })
-);
-waterPlane.rotation.x = -Math.PI / 2;
-waterPlane.position.y = -0.35;
-scene.add(waterPlane);
-
-// 3. GRANDE STRADA IMPERIALE LASTRICATA (COLLEGA CAPITALE LUCE -> CREPUSCOLO -> CAPITALE OMBRA) & 3 PONTI
-const roadMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(14, 15000),
-  new THREE.MeshStandardMaterial({ color: 0x4a4254, roughness: 0.6, metalness: 0.25 })
-);
-roadMesh.rotation.x = -Math.PI / 2;
-roadMesh.position.set(0, 0.65, 0);
-scene.add(roadMesh);
-
-// Costruisce i 3 Grandi Ponti sul Fiume Principale (x = -3000, 0, +3000)
 [-3000, 0, 3000].forEach(bx => {
-  const bGroup = new THREE.Group();
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(18, 0.9, 96), new THREE.MeshStandardMaterial({ color: 0xb8860b, metalness: 0.75, roughness: 0.25 }));
-  deck.position.y = 0.55;
-  const railL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, 96), new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.85 }));
-  railL.position.set(-8.6, 1.3, 0);
-  const railR = railL.clone(); railR.position.x = 8.6;
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(8.5, 0.5, 8, 24, Math.PI), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 }));
-  arch.position.set(0, 1.0, 0);
-  bGroup.add(deck, railL, railR, arch);
-  bGroup.position.set(bx, 0, 0);
-  scene.add(bGroup);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(16, 0.7, 34), makePBRMaterial('ottone', '#b8860b'));
+  b.position.set(bx, 0.35, 0); scene.add(b);
 });
 
-// Lampioni Steampunk lungo la Grande Strada e attorno ai Ponti
-for (let z = -300; z <= 300; z += 30) {
-  if (Math.abs(z) < 48) continue;
-  [-8, 8].forEach(lx => {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 4.4, 8), new THREE.MeshStandardMaterial({ color: 0x8b6508, metalness: 0.8 }));
-    p.position.set(lx, 2.8, z);
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.35, 10, 10), new THREE.MeshBasicMaterial({ color: z < 0 ? 0xffe066 : 0xc084fc }));
-    b.position.set(lx, 5.1, z);
-    scene.add(p, b);
-    colliders.push({ x: lx, z, r: 0.5 });
-  });
-}
-
-// 4. ETICHETTE 3D & ALTARI MONUMENTALI DISTANTI 15 KM (-7500 e +7500)
 function makeLabel(text, color = '#ffd700') {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 96;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(15, 10, 25, 0.82)';
-  ctx.beginPath(); ctx.roundRect(20, 14, 472, 68, 16); ctx.fill();
+  ctx.fillStyle = 'rgba(14, 10, 24, 0.84)'; ctx.beginPath(); ctx.roundRect(18, 14, 476, 68, 16); ctx.fill();
   ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 25px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(text.slice(0, 30), 256, 56);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(text.slice(0, 32), 256, 56);
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
-  sprite.scale.set(6.0, 1.15, 1);
-  return sprite;
+  sprite.scale.set(6.2, 1.15, 1); return sprite;
 }
 
-function buildAltar(x, z, isLight) {
-  const g = new THREE.Group();
-  const yBase = getTerrainHeight(x, z);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 5.8, 1.4, 16), new THREE.MeshStandardMaterial({ color: isLight ? 0xf5f5dc : 0x1c1626, metalness: 0.45 }));
-  base.position.y = 0.7;
-  const core = new THREE.Mesh(
-    isLight ? new THREE.OctahedronGeometry(2.2, 0) : new THREE.ConeGeometry(2.4, 6.5, 6),
-    new THREE.MeshStandardMaterial({ color: isLight ? 0xffd700 : 0x9b30ff, emissive: isLight ? 0xb8860b : 0x4b0082, emissiveIntensity: 0.75, metalness: 0.65 })
-  );
-  core.position.y = 4.6;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.18, 10, 28), new THREE.MeshStandardMaterial({ color: isLight ? 0xffd700 : 0xbb66ff, emissive: isLight ? 0x664400 : 0x330066 }));
-  ring.position.y = 4.6; ring.rotation.x = Math.PI / 2;
-  const lbl = makeLabel(isLight ? '☀️ Altare della Luce (Nord)' : '🌑 Monolite dell\'Ombra (Sud)', isLight ? '#ffd700' : '#bb66ff');
-  lbl.position.y = 8.8;
-  g.add(base, core, ring, lbl);
-  g.position.set(x, yBase, z);
-  scene.add(g);
-  colliders.push({ x, z, r: 5.5 });
-  animatedEntities.push({ mesh: core, rotY: isLight ? 0.015 : -0.015 }, { mesh: ring, rotZ: 0.02 });
-}
-buildAltar(0, -7500, true);
-buildAltar(0, 7500, false);
-
-// Rocce e Boschi naturali distribuiti sulla terraferma
-for (let i = 0; i < 260; i++) {
-  const rx = Math.sin(i * 78.233) * 6400;
-  const rz = Math.cos(i * 45.164) * 8500;
-  if (Math.abs(rx) < 35 || getWaterDepth(rx, rz) > 0) continue;
-  const ry = getTerrainHeight(rx, rz);
-  if (i % 3 === 0) {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.0 + (i % 5), 1), new THREE.MeshStandardMaterial({ color: rz < 0 ? 0x635e6e : 0x291e38, roughness: 0.9 }));
-    rock.position.set(rx, ry + 1.8, rz);
-    scene.add(rock);
-    colliders.push({ x: rx, z: rz, r: 2.6 });
-  } else {
-    const tree = new THREE.Group();
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.65, 4.5, 8), new THREE.MeshStandardMaterial({ color: 0x3b281c })); tr.position.y = 2.25;
-    const cr = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), new THREE.MeshStandardMaterial({ color: rz < -200 ? 0x2d6a4f : rz > 200 ? 0x3c1e54 : 0x405146 })); cr.position.y = 5.4;
-    tree.add(tr, cr);
-    tree.position.set(rx, ry, rz);
-    scene.add(tree);
-    colliders.push({ x: rx, z: rz, r: 0.9 });
+function makeSkinTexture(baseColorHex, tattooStyle) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d'); ctx.fillStyle = baseColorHex || '#dcb896'; ctx.fillRect(0, 0, 256, 256);
+  if (tattooStyle && tattooStyle !== 'nessuno') {
+    ctx.strokeStyle = tattooStyle === 'cicatrici_abisso' ? '#9b30ff' : tattooStyle === 'tribali_crepuscolo' ? '#00e5ff' : '#ffd700';
+    ctx.lineWidth = 4;
+    for (let i = 24; i < 240; i += 36) { ctx.beginPath(); ctx.moveTo(i, 20); ctx.lineTo(i + 18, 128); ctx.lineTo(i, 236); ctx.stroke(); }
   }
+  return new THREE.CanvasTexture(c);
 }
 
-// 5. PERSONAGGIO 3D SCOLPITO (ZERO CUBI: TESTA SFERICA, OCCHI, BUSTO AFFUSOLATO, MANTELLO, ARTI CILINDRICI)
-function buildAvatarMesh(dna, labelText = '') {
+function buildAvatarMesh(dna, equipped = {}, labelText = '') {
   const group = new THREE.Group();
-  const isArt = Boolean(dna.isArtifact);
-  const skinCol = dna.colore_pelle ? new THREE.Color(dna.colore_pelle) : new THREE.Color(isArt ? 0xc59b27 : 0xdcb896);
-  const clothCol = new THREE.Color(isArt ? 0x3d311d : 0x261f36);
+  const sil = dna.silhouette || (dna.isArtifact ? 'automa' : 'umana');
+  const isArt = Boolean(dna.isArtifact || sil === 'automa' || sil === 'golem');
+  const skinHex = dna.colore_pelle || (sil === 'automa' ? '#c59b27' : sil === 'golem' ? '#4a4554' : sil === 'orchesca' ? '#5c7c4e' : sil === 'demoniaca' ? '#7a283b' : '#dcb896');
   const accentCol = new THREE.Color(dna.color || '#00ffff');
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinCol, metalness: isArt ? 0.85 : 0.12, roughness: isArt ? 0.25 : 0.6 });
-  const clothMat = new THREE.MeshStandardMaterial({ color: clothCol, metalness: isArt ? 0.75 : 0.2, roughness: 0.48 });
+  const skinMat = new THREE.MeshStandardMaterial({ map: makeSkinTexture(skinHex, dna.tatuaggi), metalness: isArt ? 0.85 : 0.08, roughness: isArt ? 0.25 : 0.62 });
+  const clothMat = new THREE.MeshStandardMaterial({ color: isArt ? 0x3b2f1c : 0x261f38, roughness: 0.55, metalness: isArt ? 0.7 : 0.15 });
   const glowMat = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.9 });
 
-  // Busto sagomato + Spallacci sferici + Cintura d'ottone
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.27, 0.96, 16), clothMat);
-  torso.position.y = 1.32;
-  const chestCore = new THREE.Mesh(new THREE.SphereGeometry(isArt ? 0.14 : 0.075, 12, 12), glowMat);
-  chestCore.position.set(0, 1.46, 0.31);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.31, 0.13, 16), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 }));
-  belt.position.y = 0.86;
-  group.add(torso, chestCore, belt);
+  const torsoPts = [new THREE.Vector2(0.01, 0.82), new THREE.Vector2(0.26, 0.84), new THREE.Vector2(0.24, 1.12), new THREE.Vector2(0.36, 1.48), new THREE.Vector2(0.32, 1.72), new THREE.Vector2(0.01, 1.75)];
+  group.add(new THREE.Mesh(new THREE.LatheGeometry(torsoPts, 18), clothMat));
 
-  // Arti cilindrici affusolati e arrotondati
-  const shGeo = new THREE.SphereGeometry(0.16, 12, 12);
-  const armGeo = new THREE.CylinderGeometry(0.105, 0.08, 0.78, 12);
-  const legGeo = new THREE.CylinderGeometry(0.135, 0.095, 0.82, 12);
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(isArt ? 0.13 : 0.07, 1), glowMat);
+  core.position.set(0, 1.44, 0.34); group.add(core);
 
-  const armL = new THREE.Group(); armL.position.set(-0.46, 1.68, 0);
-  const aL = new THREE.Mesh(armGeo, skinMat); aL.position.y = -0.38;
-  armL.add(new THREE.Mesh(shGeo, clothMat), aL);
+  const buildLimb = (rTop, rBot, len, mat) => {
+    const gL = new THREE.Group();
+    gL.add(new THREE.Mesh(new THREE.SphereGeometry(rTop * 1.15, 12, 12), mat));
+    const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, 14), mat); seg.position.y = -len / 2;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(rBot * 1.1, 10, 10), mat); tip.position.y = -len;
+    gL.add(seg, tip); return gL;
+  };
 
-  const armR = new THREE.Group(); armR.position.set(0.46, 1.68, 0);
-  const aR = new THREE.Mesh(armGeo, skinMat); aR.position.y = -0.38;
-  armR.add(new THREE.Mesh(shGeo, clothMat), aR);
-
-  const legL = new THREE.Group(); legL.position.set(-0.18, 0.82, 0);
-  const lL = new THREE.Mesh(legGeo, clothMat); lL.position.y = -0.41;
-  legL.add(lL);
-
-  const legR = new THREE.Group(); legR.position.set(0.18, 0.82, 0);
-  const lR = new THREE.Mesh(legGeo, clothMat); lR.position.y = -0.41;
-  legR.add(lR);
-
+  const armL = buildLimb(0.105, 0.075, 0.76, skinMat); armL.position.set(-0.42, 1.66, 0);
+  const armR = buildLimb(0.105, 0.075, 0.76, skinMat); armR.position.set(0.42, 1.66, 0);
+  const legL = buildLimb(0.135, 0.09, 0.82, clothMat); legL.position.set(-0.17, 0.84, 0);
+  const legR = buildLimb(0.135, 0.09, 0.82, clothMat); legR.position.set(0.17, 0.84, 0);
   group.add(armL, armR, legL, legR);
   group.userData = { legL, legR, armL, armR };
 
-  // Collo & Testa sferica scolpita con Occhi luminosi
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 12), skinMat);
-  neck.position.y = 1.85;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.30, 18, 16), skinMat);
-  head.scale.set(0.92, 1.08, 0.96);
-  head.position.y = 2.14;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.18, 12), skinMat); neck.position.y = 1.80;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 18), skinMat);
+  head.scale.set(sil === 'elfica' ? 0.88 : 0.96, sil === 'nanica' ? 0.95 : 1.08, 0.98); head.position.y = 2.08;
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), glowMat); eyeL.position.set(-0.095, 2.11, 0.25);
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), glowMat); eyeR.position.set(0.095, 2.11, 0.25);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.10, 8), skinMat); nose.rotation.x = Math.PI / 2.2; nose.position.set(0, 2.06, 0.28);
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), skinMat); chin.position.set(0, 1.94, 0.22);
+  group.add(neck, head, eyeL, eyeR, nose, chin);
 
-  const eyeGeo = new THREE.SphereGeometry(0.042, 10, 10);
-  const eyeL = new THREE.Mesh(eyeGeo, glowMat); eyeL.position.set(-0.10, 2.16, 0.26);
-  const eyeR = new THREE.Mesh(eyeGeo, glowMat); eyeR.position.set(0.10, 2.16, 0.26);
-  group.add(neck, head, eyeL, eyeR);
-
-  // Capelli scolpiti, Barba, Corna e Ali Meccaniche
-  const hairMat = new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.4, metalness: isArt ? 0.7 : 0.1 });
-  if (dna.hair && dna.hair !== 'rasati') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    cap.position.set(0, 2.16, -0.02);
-    group.add(cap);
-    if (dna.hair === 'lunghi') {
-      const mane = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.65, 14), hairMat);
-      mane.position.set(0, 1.88, -0.14);
-      group.add(mane);
-    }
-  }
-  if (dna.beard && dna.beard !== 'nessuna') {
-    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.22, dna.beard === 'lunga' ? 0.55 : 0.25, 12), hairMat);
-    beard.rotation.x = Math.PI;
-    beard.position.set(0, dna.beard === 'lunga' ? 1.72 : 1.86, 0.22);
-    group.add(beard);
-  }
-  if ((dna.horns && dna.horns !== 'nessuna') || dna.tratti_nativi === 'corna') {
-    const hGeo = new THREE.ConeGeometry(0.065, 0.44, 10);
-    const hMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, metalness: 0.7 });
-    const lH = new THREE.Mesh(hGeo, hMat); lH.position.set(-0.18, 2.48, 0.04); lH.rotation.z = 0.25;
-    const rH = new THREE.Mesh(hGeo, hMat); rH.position.set(0.18, 2.48, 0.04); rH.rotation.z = -0.25;
-    group.add(lH, rH);
-  }
-  if (dna.tratti_nativi === 'ali_meccaniche') {
-    const wingGeo = new THREE.CylinderGeometry(0.04, 0.28, 0.95, 6);
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85 });
-    const wL = new THREE.Mesh(wingGeo, wingMat); wL.position.set(-0.55, 1.55, -0.26); wL.rotation.z = 0.85;
-    const wR = new THREE.Mesh(wingGeo, wingMat); wR.position.set(0.55, 1.55, -0.26); wR.rotation.z = -0.85;
-    group.add(wL, wR);
+  if (sil === 'elfica') {
+    const earGeo = new THREE.ConeGeometry(0.04, 0.26, 6);
+    const eL = new THREE.Mesh(earGeo, skinMat); eL.position.set(-0.31, 2.10, -0.02); eL.rotation.z = 1.15;
+    const eR = new THREE.Mesh(earGeo, skinMat); eR.position.set(0.31, 2.10, -0.02); eR.rotation.z = -1.15;
+    group.add(eL, eR);
+  } else if (sil === 'nanica') {
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.58, 12), new THREE.MeshStandardMaterial({ color: 0xb8860b }));
+    beard.rotation.x = Math.PI; beard.position.set(0, 1.72, 0.20); group.add(beard);
+  } else if (sil === 'orchesca') {
+    const tuskGeo = new THREE.ConeGeometry(0.025, 0.12, 6); const tMat = new THREE.MeshStandardMaterial({ color: 0xf5f5dc });
+    const tL = new THREE.Mesh(tuskGeo, tMat); tL.position.set(-0.09, 1.98, 0.27);
+    const tR = new THREE.Mesh(tuskGeo, tMat); tR.position.set(0.09, 1.98, 0.27); group.add(tL, tR);
+  } else if (sil === 'automa') {
+    const gearBack = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 12), makePBRMaterial('ottone'));
+    gearBack.position.set(0, 1.45, -0.32); group.add(gearBack); animatedEntities.push({ mesh: gearBack, rotZ: 0.04 });
   }
 
-  const hScale = Number(dna.altezza_scala) || 1.0;
-  const bScale = Number(dna.corporatura) || 1.0;
-  group.scale.set(bScale, hScale, bScale);
-
-  if (labelText) {
-    const lbl = makeLabel(labelText, dna.color || '#ffd700');
-    lbl.position.y = 2.95;
-    lbl.scale.set(3.4, 0.65, 1);
-    group.add(lbl);
+  const hairMat = new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.45 });
+  if (dna.capelli && dna.capelli !== 'rasati') {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+    cap.position.set(0, 2.10, -0.02); group.add(cap);
   }
+  if (dna.extra === 'corna_ricurve' || sil === 'demoniaca') {
+    const hGeo = new THREE.ConeGeometry(0.055, 0.42, 8); const hMat = makePBRMaterial('ossidiana');
+    const hL = new THREE.Mesh(hGeo, hMat); hL.position.set(-0.17, 2.40, 0.04); hL.rotation.z = 0.28;
+    const hR = new THREE.Mesh(hGeo, hMat); hR.position.set(0.17, 2.40, 0.04); hR.rotation.z = -0.28; group.add(hL, hR);
+  }
+  if (dna.extra === 'ali_meccaniche') {
+    const wGeo = new THREE.BoxGeometry(0.95, 0.42, 0.05); const wMat = makePBRMaterial('ottone');
+    const wL = new THREE.Mesh(wGeo, wMat); wL.position.set(-0.56, 1.52, -0.28); wL.rotation.y = 0.35;
+    const wR = new THREE.Mesh(wGeo, wMat); wR.position.set(0.56, 1.52, -0.28); wR.rotation.y = -0.35; group.add(wL, wR);
+  }
+  if (dna.extra === 'coda_eterea' || sil === 'demoniaca') {
+    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.015, 0.85, 8), hairMat);
+    tail.position.set(0, 0.72, -0.38); tail.rotation.x = -0.75; group.add(tail);
+  }
+
+  if (equipped.elmo) {
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), makePBRMaterial(equipped.elmo.material, equipped.elmo.visual_params?.color));
+    helm.position.set(0, 2.11, 0); group.add(helm);
+  }
+  if (equipped.corazza) {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.30, 0.88, 16), makePBRMaterial(equipped.corazza.material, equipped.corazza.visual_params?.color));
+    plate.position.y = 1.32; group.add(plate);
+  }
+  if (equipped.spallacci) {
+    const pL = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), makePBRMaterial(equipped.spallacci.material, equipped.spallacci.visual_params?.color));
+    pL.position.set(-0.46, 1.72, 0); const pR = pL.clone(); pR.position.x = 0.46; group.add(pL, pR);
+  }
+  if (equipped.guanti) {
+    const brL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.34, 10), makePBRMaterial(equipped.guanti.material, equipped.guanti.visual_params?.color));
+    brL.position.y = -0.55; armL.add(brL); armR.add(brL.clone());
+  }
+  if (equipped.schinieri) {
+    const grL = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.10, 0.42, 10), makePBRMaterial(equipped.schinieri.material, equipped.schinieri.visual_params?.color));
+    grL.position.y = -0.58; legL.add(grL); legR.add(grL.clone());
+  }
+  if (equipped.mantello) {
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.18, 0.06), makePBRMaterial(equipped.mantello.material, equipped.mantello.visual_params?.color));
+    cape.position.set(0, 1.15, -0.34); cape.rotation.x = 0.14; group.add(cape);
+  }
+
+  const hScale = sil === 'nanica' ? 0.82 : (Number(dna.altezza) || 1.0);
+  const mScale = sil === 'nanica' || sil === 'orchesca' || sil === 'golem' ? 1.24 : (Number(dna.muscolosita) || 1.0);
+  group.scale.set(mScale, hScale, mScale);
+  if (labelText) { const lbl = makeLabel(labelText, dna.color || '#ffd700'); lbl.position.y = 2.95; lbl.scale.set(3.4, 0.65, 1); group.add(lbl); }
   return group;
 }
 
-myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
-myAvatarMesh.position.set(0, getTerrainHeight(0, 65), 65);
+myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
+myAvatarMesh.position.set(0, 0, 65);
 scene.add(myAvatarMesh);
 
-// 6. MOVIMENTO, TELECAMERA 360° & COLLISIONI
+function spawnPetMesh() {
+  if (myPetMesh) scene.remove(myPetMesh);
+  if (!myPet) return;
+  myPetMesh = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 12), makePBRMaterial('ottone', myPet.color || '#ffd700'));
+  body.position.y = 0.7;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.65, 8), makePBRMaterial('cristallo_crepuscolo'));
+  head.rotation.x = Math.PI / 2; head.position.set(0, 1.05, 0.55);
+  const lbl = makeLabel('🐾 ' + myPet.name, '#00ffff'); lbl.position.y = 1.8; lbl.scale.set(2.8, 0.55, 1);
+  myPetMesh.add(body, head, lbl);
+  myPetMesh.position.set(myAvatarMesh.position.x + 2, 0, myAvatarMesh.position.z + 2);
+  scene.add(myPetMesh);
+}
+spawnPetMesh();
+
+function buildArchitecturalEntity(ent) {
+  const vp = ent.visual_params || {};
+  const col = vp.color || (ent.created_by === 'dark' ? '#9b30ff' : '#ffd700');
+  const forma = vp.forma || (vp.stile === 'romano' ? 'tempio_romano' : 'cattedrale_gotica');
+  const g = new THREE.Group();
+
+  if (ent.name.includes('Altare') || ent.name.includes('Santuario') || ent.entity_type === 'citta_centro') {
+    const deityStat = buildAvatarMesh({
+      silhouette: ent.created_by === 'dark' ? 'demoniaca' : 'umana',
+      isArtifact: true, color: col, extra: ent.created_by === 'light' ? 'ali_meccaniche' : 'corna_ricurve'
+    }, {}, '');
+    deityStat.scale.set(2.4, 2.4, 2.4); deityStat.position.set(0, 0.5, -4); g.add(deityStat);
+  }
+
+  if (forma === 'tempio_romano') {
+    const mMat = makePBRMaterial('marmo_acciaio', '#f3efe6');
+    const gMat = makePBRMaterial('ottone', col);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 18), mMat); floor.position.y = 0.3;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(10.5, 4.2, 4), gMat); roof.position.set(0, 9.2, 0); roof.rotation.y = Math.PI / 4;
+    g.add(floor, roof);
+    [-5.5, 5.5].forEach(cx => {
+      for (let cz = -7; cz <= 7; cz += 3.5) {
+        const colMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 6.8, 12), mMat);
+        colMesh.position.set(cx, 3.8, cz); g.add(colMesh);
+        colliders.push({ x: ent.pos_x + cx, z: ent.pos_z + cz, r: 0.6 });
+      }
+    });
+  } else if (forma === 'casa_legno' || forma === 'casa_lamiera') {
+    const wallMat = makePBRMaterial(forma === 'casa_legno' ? 'legno_cuoio' : 'lamiera', col);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(7, 4.2, 0.4), wallMat); backWall.position.set(0, 2.1, -3.5);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.2, 7), wallMat); leftWall.position.set(-3.5, 2.1, 0);
+    const rightWall = leftWall.clone(); rightWall.position.x = 3.5;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.6, 4), makePBRMaterial(forma === 'casa_legno' ? 'legno_cuoio' : 'ossidiana'));
+    roof.position.set(0, 5.4, 0); roof.rotation.y = Math.PI / 4;
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.9, 10), makePBRMaterial('legno_cuoio')); table.position.set(0, 0.45, -1);
+    g.add(backWall, leftWall, rightWall, roof, table);
+    colliders.push({ x: ent.pos_x - 3.5, z: ent.pos_z, r: 1.2 }, { x: ent.pos_x + 3.5, z: ent.pos_z, r: 1.2 }, { x: ent.pos_x, z: ent.pos_z - 3.5, r: 1.5 });
+  } else {
+    const stMat = makePBRMaterial('marmo_acciaio', '#363042');
+    const brMat = makePBRMaterial('ottone', col);
+    const naveFloor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.6, 22), stMat); naveFloor.position.y = 0.3;
+    const spireL = new THREE.Mesh(new THREE.ConeGeometry(1.8, 16, 6), brMat); spireL.position.set(-6.5, 8.5, 8);
+    const spireR = spireL.clone(); spireR.position.x = 6.5;
+    const roseWindow = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.25, 8, 18), makePBRMaterial('cristallo_crepuscolo', col));
+    roseWindow.position.set(0, 7.5, 10.5);
+    g.add(naveFloor, spireL, spireR, roseWindow);
+    animatedEntities.push({ mesh: roseWindow, rotZ: 0.015 });
+    [-6.5, 6.5].forEach(px => {
+      for (let pz = -8; pz <= 8; pz += 4) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9.5, 1.1), stMat);
+        pillar.position.set(px, 5.0, pz); g.add(pillar);
+        colliders.push({ x: ent.pos_x + px, z: ent.pos_z + pz, r: 0.8 });
+      }
+    });
+  }
+
+  if (vp.is_city_hub || vp.is_portal || ent.entity_type === 'portale') {
+    const pRing = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.28, 10, 24), makePBRMaterial('cristallo_crepuscolo', '#00ffff'));
+    pRing.position.set(0, 3.2, 12); g.add(pRing); animatedEntities.push({ mesh: pRing, rotZ: 0.03 });
+    const ps = document.getElementById('portal-select');
+    if (ps && !Array.from(ps.options).some(o => o.text.includes(ent.name))) {
+      const opt = document.createElement('option');
+      opt.value = `${ent.pos_x},${ent.pos_z + 18}`;
+      opt.text = `🌀 ${ent.name} (${Math.round(ent.pos_x)}, ${Math.round(ent.pos_z)})`;
+      ps.appendChild(opt);
+    }
+  }
+
+  const lbl = makeLabel(ent.name, col); lbl.position.y = 12.5; g.add(lbl);
+  g.position.set(ent.pos_x, 0, ent.pos_z); scene.add(g);
+}
+
+function renderEntity3D(ent) {
+  worldEntitiesList.push(ent);
+  const vp = ent.visual_params || {};
+  const col = vp.color || '#d4af37';
+
+  if (vp.is_npc) {
+    const npc = buildAvatarMesh({ color: col, ...vp }, {}, ent.name);
+    npc.position.set(ent.pos_x, 0, ent.pos_z); scene.add(npc);
+    animatedEntities.push({ mesh: npc, patrolOriginX: ent.pos_x, patrolOriginZ: ent.pos_z, phase: Math.random() * 6 });
+    interactiveEntities.push({ ent, mesh: npc }); return;
+  }
+
+  if (vp.is_geo) {
+    const gt = vp.geo_type, rad = vp.raggio || 35, alt = vp.altezza || 45;
+    if (gt === 'montagna') {
+      const m = new THREE.Mesh(new THREE.ConeGeometry(rad, alt, 7), makePBRMaterial('marmo_acciaio', col));
+      m.position.set(ent.pos_x, alt / 2, ent.pos_z); scene.add(m); colliders.push({ x: ent.pos_x, z: ent.pos_z, r: rad * 0.8 });
+    } else if (gt === 'lago' || gt === 'mare') {
+      const lk = new THREE.Mesh(new THREE.CircleGeometry(rad, 32), new THREE.MeshStandardMaterial({ color: 0x1565c0, emissive: 0x06213e, roughness: 0.15, metalness: 0.5 }));
+      lk.rotation.x = -Math.PI / 2; lk.position.set(ent.pos_x, 0.06, ent.pos_z); scene.add(lk);
+    } else if (gt === 'strada' || gt === 'ponte') {
+      const dx = (vp.x2 || 0) - ent.pos_x, dz = (vp.z2 || 0) - ent.pos_z;
+      const rd = new THREE.Mesh(new THREE.BoxGeometry(12, 0.25, Math.max(12, Math.hypot(dx, dz))), makePBRMaterial('marmo_acciaio', '#524a5e'));
+      rd.position.set((ent.pos_x + (vp.x2 || 0)) / 2, 0.12, (ent.pos_z + (vp.z2 || 0)) / 2); rd.rotation.y = Math.atan2(dx, dz); scene.add(rd);
+    } else if (gt === 'foresta') {
+      for (let i = 0; i < 16; i++) {
+        const tx = ent.pos_x + Math.cos(i * 2.4) * (rad * (i / 16));
+        const tz = ent.pos_z + Math.sin(i * 2.4) * (rad * (i / 16));
+        const tr = new THREE.Mesh(new THREE.ConeGeometry(2.6, 8.5, 7), new THREE.MeshStandardMaterial({ color: col }));
+        tr.position.set(tx, 4.2, tz); scene.add(tr);
+      }
+    }
+    return;
+  }
+
+  if (ent.entity_type === 'fauna' || ent.entity_type === 'flora') {
+    const g = new THREE.Group();
+    const m = new THREE.Mesh(ent.entity_type === 'fauna' ? new THREE.SphereGeometry(0.75, 12, 12) : new THREE.OctahedronGeometry(1.1, 0), makePBRMaterial('cristallo_crepuscolo', col));
+    m.position.y = 1.1;
+    const lbl = makeLabel((ent.entity_type === 'fauna' ? '🦌 ' : '🌿 ') + ent.name, col); lbl.position.y = 2.6; lbl.scale.set(3.2, 0.6, 1);
+    g.add(m, lbl); g.position.set(ent.pos_x, 0, ent.pos_z); scene.add(g);
+    interactiveEntities.push({ ent, mesh: g }); return;
+  }
+
+  if (vp.procedural_script) {
+    const g = new THREE.Group();
+    try {
+      const factory = new Function('THREE', 'group', 'window', 'document', 'fetch', 'localStorage', vp.procedural_script);
+      const tickFn = factory(THREE, g, undefined, undefined, undefined, undefined);
+      if (typeof tickFn === 'function') animatedEntities.push({ customTick: tickFn });
+    } catch (e) {}
+    g.position.set(ent.pos_x, 0, ent.pos_z); scene.add(g); return;
+  }
+
+  buildArchitecturalEntity(ent);
+}
+
+renderEntity3D({ name: '☀️ Altare Supremo di Aurelius Solis', entity_type: 'citta_centro', created_by: 'light', pos_x: 0, pos_z: -7500, visual_params: { stile: 'romano', is_city_hub: true, color: '#ffd700' } });
+renderEntity3D({ name: '🌑 Cattedrale Nera di Noxum Obsidian', entity_type: 'citta_centro', created_by: 'dark', pos_x: 0, pos_z: 7500, visual_params: { stile: 'gotico_steampunk', is_city_hub: true, color: '#9b30ff' } });
+
 const keys = {};
-let camAngle = 0, camPitch = 0.45, isDragging = false, prevX = 0, prevY = 0;
+let camAngle = 0, camPitch = 0.44, isDragging = false, prevX = 0, prevY = 0, joyX = 0, joyY = 0;
 
-window.addEventListener('keydown', e => {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-  keys[e.key.toLowerCase()] = true;
-});
+window.addEventListener('keydown', e => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) keys[e.key.toLowerCase()] = true; });
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-
 renderer.domElement.addEventListener('mousedown', e => { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
 window.addEventListener('mouseup', () => isDragging = false);
-window.addEventListener('mousemove', e => {
-  if (!isDragging) return;
-  camAngle -= (e.clientX - prevX) * 0.007;
-  camPitch = Math.max(0.16, Math.min(1.1, camPitch + (e.clientY - prevY) * 0.005));
-  prevX = e.clientX; prevY = e.clientY;
-});
+window.addEventListener('mousemove', e => { if (!isDragging) return; camAngle -= (e.clientX - prevX) * 0.007; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.clientY - prevY) * 0.005)); prevX = e.clientX; prevY = e.clientY; });
 renderer.domElement.addEventListener('touchstart', e => { isDragging = true; prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
 window.addEventListener('touchend', () => isDragging = false);
-window.addEventListener('touchmove', e => {
-  if (!isDragging) return;
-  camAngle -= (e.touches[0].clientX - prevX) * 0.008;
-  camPitch = Math.max(0.16, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006));
-  prevX = e.touches[0].clientX; prevY = e.touches[0].clientY;
-});
+window.addEventListener('touchmove', e => { if (!isDragging) return; camAngle -= (e.touches[0].clientX - prevX) * 0.008; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006)); prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
 
+const joyZone = document.getElementById('joy-zone'), joyKnob = document.getElementById('joy-knob');
+joyZone.addEventListener('touchmove', e => {
+  e.stopPropagation();
+  const rect = joyZone.getBoundingClientRect();
+  const dx = e.touches[0].clientX - (rect.left + 48), dy = e.touches[0].clientY - (rect.top + 48);
+  const dist = Math.min(32, Math.hypot(dx, dy)), ang = Math.atan2(dy, dx);
+  joyX = (Math.cos(ang) * dist) / 32; joyY = -(Math.sin(ang) * dist) / 32;
+  joyKnob.style.transform = `translate(${Math.cos(ang) * dist}px, ${Math.sin(ang) * dist}px)`;
+});
+joyZone.addEventListener('touchend', () => { joyX = 0; joyY = 0; joyKnob.style.transform = 'translate(0px,0px)'; });
+
+function toggleSprint() { sprintActive = !sprintActive; document.getElementById('btn-sprint').innerText = sprintActive ? '⚡ Corsa: ON' : '⚡ Corsa: OFF'; }
 function checkCollision(nx, nz) {
-  if (Math.abs(nx) > 9500 || Math.abs(nz) > 9500) return true;
-  const onBridge = (Math.abs(nz) < 48 && (Math.abs(nx) < 8.2 || Math.abs(nx + 3000) < 8.2 || Math.abs(nx - 3000) < 8.2));
-  if (!onBridge && getWaterDepth(nx, nz) > 1.2) return true;
-  for (const c of colliders) {
-    if (Math.hypot(nx - c.x, nz - c.z) < c.r + 0.55) return true;
-  }
+  if (Math.abs(nx) > 9600 || Math.abs(nz) > 9600) return true;
+  if (Math.abs(nz) < 13.5 && Math.abs(nx) > 7.5 && Math.abs(nx + 3000) > 7.5 && Math.abs(nx - 3000) > 7.5) return true;
+  for (const c of colliders) if (Math.hypot(nx - c.x, nz - c.z) < c.r + 0.5) return true;
   return false;
+}
+
+function getCelestialCycle() {
+  const angle = (Date.now() * 0.00008) % (Math.PI * 2);
+  const sunY = Math.sin(angle);
+  sunOrb.position.set(myAvatarMesh.position.x + Math.cos(angle) * 900, sunY * 900, myAvatarMesh.position.z - 400);
+  moonOrb.position.set(myAvatarMesh.position.x - Math.cos(angle) * 900, -sunY * 900, myAvatarMesh.position.z + 400);
+  sunLight.position.copy(sunOrb.position);
+  if (sunY > 0.25) { scene.background.setHex(0x282138); hemiLight.intensity = 1.1; sunLight.intensity = 1.25; return { phase: '☀️ Giorno', bonusText: '+20% Forza Luce | -15% Ombra' }; }
+  if (sunY < -0.25) { scene.background.setHex(0x0b0714); hemiLight.intensity = 0.55; sunLight.intensity = 0.25; return { phase: '🌑 Notte', bonusText: '+20% Forza & Mana Ombra | -15% Luce' }; }
+  scene.background.setHex(0x1f142b); hemiLight.intensity = 0.85; sunLight.intensity = 0.7; return { phase: '🌆 Crepuscolo', bonusText: '+30% Potere Crepuscolo & Traditori' };
+}
+
+function updateHUDWallet() {
+  const tot = Number(myProfile.copper_balance) || 0;
+  document.getElementById('wallet-hud').innerText = `${Math.floor(tot / 10000)} Oro ${Math.floor((tot % 10000) / 100)} Arg ${tot % 100} Ram`;
 }
 
 let lastSync = 0;
 function updateMovement() {
-  if (keys['q']) camAngle += 0.035;
-  if (keys['e']) camAngle -= 0.035;
-
-  let forward = 0, strafe = 0;
+  let forward = joyY, strafe = joyX;
   if (keys['w'] || keys['arrowup']) forward += 1;
   if (keys['s'] || keys['arrowdown']) forward -= 1;
   if (keys['a'] || keys['arrowleft']) strafe -= 1;
   if (keys['d'] || keys['arrowright']) strafe += 1;
 
-  const isMoving = forward !== 0 || strafe !== 0;
+  const isMoving = Math.abs(forward) > 0.05 || Math.abs(strafe) > 0.05;
   if (isMoving) {
     const sin = Math.sin(camAngle), cos = Math.cos(camAngle);
-    const vx = (-sin * forward + cos * strafe);
-    const vz = (-cos * forward - sin * strafe);
+    const vx = (-sin * forward + cos * strafe), vz = (-cos * forward - sin * strafe);
     const len = Math.hypot(vx, vz) || 1;
-    const speed = keys['shift'] ? 3.5 : 0.42;
-    const dx = (vx / len) * speed;
-    const dz = (vz / len) * speed;
-
+    const speed = (keys['shift'] || sprintActive) ? 3.6 : 0.45;
+    const dx = (vx / len) * speed, dz = (vz / len) * speed;
     myAvatarMesh.rotation.y = Math.atan2(dx, dz);
     if (!checkCollision(myAvatarMesh.position.x + dx, myAvatarMesh.position.z)) myAvatarMesh.position.x += dx;
     if (!checkCollision(myAvatarMesh.position.x, myAvatarMesh.position.z + dz)) myAvatarMesh.position.z += dz;
-    myAvatarMesh.position.y = getTerrainHeight(myAvatarMesh.position.x, myAvatarMesh.position.z);
-
-    const swing = Math.sin(Date.now() * 0.012) * 0.55;
-    myAvatarMesh.userData.legL.rotation.x = swing;
-    myAvatarMesh.userData.legR.rotation.x = -swing;
-    myAvatarMesh.userData.armL.rotation.x = -swing * 0.8;
-    myAvatarMesh.userData.armR.rotation.x = swing * 0.8;
+    const swing = Math.sin(Date.now() * 0.013) * 0.58;
+    myAvatarMesh.userData.legL.rotation.x = swing; myAvatarMesh.userData.legR.rotation.x = -swing;
+    myAvatarMesh.userData.armL.rotation.x = -swing * 0.8; myAvatarMesh.userData.armR.rotation.x = swing * 0.8;
   } else {
-    myAvatarMesh.userData.legL.rotation.x = 0;
-    myAvatarMesh.userData.legR.rotation.x = 0;
-    myAvatarMesh.userData.armL.rotation.x = 0;
-    myAvatarMesh.userData.armR.rotation.x = 0;
+    myAvatarMesh.userData.legL.rotation.x = 0; myAvatarMesh.userData.legR.rotation.x = 0;
+    myAvatarMesh.userData.armL.rotation.x = 0; myAvatarMesh.userData.armR.rotation.x = 0;
   }
-
-  const dist = 11;
-  camera.position.x = myAvatarMesh.position.x + Math.sin(camAngle) * dist * Math.cos(camPitch);
-  camera.position.z = myAvatarMesh.position.z + Math.cos(camAngle) * dist * Math.cos(camPitch);
-  camera.position.y = myAvatarMesh.position.y + 1.8 + Math.sin(camPitch) * dist;
+  if (myPetMesh) {
+    myPetMesh.position.x += (myAvatarMesh.position.x + 2.2 - myPetMesh.position.x) * 0.05;
+    myPetMesh.position.z += (myAvatarMesh.position.z + 2.2 - myPetMesh.position.z) * 0.05;
+  }
+  const dist = 10.5;
+  camera.position.set(myAvatarMesh.position.x + Math.sin(camAngle) * dist * Math.cos(camPitch), myAvatarMesh.position.y + 1.8 + Math.sin(camPitch) * dist, myAvatarMesh.position.z + Math.cos(camAngle) * dist * Math.cos(camPitch));
   camera.lookAt(myAvatarMesh.position.x, myAvatarMesh.position.y + 1.8, myAvatarMesh.position.z);
 
-  if (isMoving && currentWorld && Date.now() - lastSync > 1200) {
+  if (isMoving && currentWorld && Date.now() - lastSync > 1500) {
     lastSync = Date.now();
-    supabaseClient.from('avatars').upsert({
-      user_id: myPlayerId, world_id: currentWorld.id,
-      pos_x: myAvatarMesh.position.x, pos_z: myAvatarMesh.position.z, visual_dna: myDNA
-    });
+    supabaseClient.from('avatars').upsert({ user_id: myPlayerId, world_id: currentWorld.id, pos_x: myAvatarMesh.position.x, pos_z: myAvatarMesh.position.z, visual_dna: myDNA, equipped_items: myEquipped });
   }
 }
 
-function teleportTo(x, z) {
-  myAvatarMesh.position.set(x, getTerrainHeight(x, z), z);
+function teleportTo(x, z) { myAvatarMesh.position.set(x, 0, z); }
+
+async function interactNearby() {
+  const near = interactiveEntities.find(it => Math.hypot(it.ent.pos_x - myAvatarMesh.position.x, it.ent.pos_z - myAvatarMesh.position.z) < 14);
+  if (!near) { alert('Nessun NPC o creatura nel raggio di 14 metri. Avvicinati a un abitante o a un animale!'); return; }
+  const e = near.ent;
+  if (e.entity_type === 'fauna') {
+    const tame = confirm(`Hai incontrato ${e.name}!\nOK = ADDOMESTICA come Pet (10 Argento) | ANNULLA = CACCIA (+15 Argento)`);
+    if (tame) {
+      if (myProfile.copper_balance < 1000) { alert('Servono almeno 10 Argento (1000 Rame) per l’esca!'); return; }
+      myProfile.copper_balance -= 1000;
+      myPet = { name: e.name, color: e.visual_params?.color || '#ffd700' };
+      localStorage.setItem('ms_pet', JSON.stringify(myPet));
+      spawnPetMesh();
+      alert(`🐾 ${e.name} ora è il tuo Compagno fedele!`);
+    } else {
+      myProfile.copper_balance += 1500;
+      alert(`🏹 Hai cacciato ${e.name} ottenendo ${e.metadata?.risorsa_drop || 'risorse rare'} (+15 Argento)!`);
+    }
+    updateHUDWallet();
+    if (authUser) await supabaseClient.from('profiles').update({ copper_balance: myProfile.copper_balance }).eq('id', myPlayerId);
+  } else {
+    alert(`💬 ${e.name} (${e.metadata?.razza || 'Popolo'}):\n"${e.metadata?.dialogo || 'Benvenuto nella nostra terra, viandante.'}"`);
+  }
 }
 
 function drawMinimap() {
   const mm = document.getElementById('minimap');
   if (!mm || !myAvatarMesh) return;
   const ctx = mm.getContext('2d');
-  ctx.clearRect(0, 0, 130, 130);
-  const scale = 0.0075;
-  const cx = 65, cy = 65;
-  const gps = document.getElementById('gps-coords');
-  if (gps) gps.innerText = `X: ${Math.round(myAvatarMesh.position.x)} | Z: ${Math.round(myAvatarMesh.position.z)}`;
-
-  const riverY = cy + (0 - myAvatarMesh.position.z) * scale;
-  ctx.fillStyle = '#1b6ca8';
-  ctx.fillRect(0, riverY - 2, 130, 4);
-
-  const drawDot = (wx, wz, col, r) => {
-    const dx = cx + (wx - myAvatarMesh.position.x) * scale;
-    const dy = cy + (wz - myAvatarMesh.position.z) * scale;
-    if (Math.hypot(dx - cx, dy - cy) < 62) {
-      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.clearRect(0, 0, 110, 110);
+  const scale = 0.0065, cx = 55, cy = 55, z = myAvatarMesh.position.z;
+  document.getElementById('gps-coords').innerText = `X: ${Math.round(myAvatarMesh.position.x)} | Z: ${Math.round(z)}`;
+  document.getElementById('biome-label').innerText = z < -1500 ? '(Regno Luce)' : z > 1500 ? '(Impero Ombra)' : '(Crepuscolo)';
+  ctx.fillStyle = '#1b6ca8'; ctx.fillRect(0, cy + (0 - z) * scale - 2, 110, 4);
+  worldEntitiesList.forEach(e => {
+    const dx = cx + (e.pos_x - myAvatarMesh.position.x) * scale, dy = cy + (e.pos_z - z) * scale;
+    if (Math.hypot(dx - cx, dy - cy) < 52) {
+      ctx.fillStyle = e.created_by === 'dark' ? '#9b30ff' : e.created_by === 'twilight' ? '#00e5ff' : '#ffd700';
+      ctx.fillRect(dx - 2, dy - 2, 4, 4);
     }
+  });
+  ctx.fillStyle = '#00ffff'; ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawFullWorldMap() {
+  const canvas = document.getElementById('world-map-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#252033'; ctx.fillRect(0, 0, W, H * 0.42);
+  ctx.fillStyle = '#1c1829'; ctx.fillRect(0, H * 0.42, W, H * 0.16);
+  ctx.fillStyle = '#191124'; ctx.fillRect(0, H * 0.58, W, H * 0.42);
+  ctx.fillStyle = '#1565c0'; ctx.fillRect(0, H / 2 - 4, W, 8);
+  [-3000, 0, 3000].forEach(bx => {
+    const px = ((bx + 10000) / 20000) * W;
+    ctx.fillStyle = '#ffd700'; ctx.fillRect(px - 5, H / 2 - 6, 10, 12);
+  });
+  worldEntitiesList.forEach(e => {
+    const px = ((e.pos_x + 10000) / 20000) * W, py = ((e.pos_z + 10000) / 20000) * H;
+    ctx.fillStyle = e.entity_type.includes('lago') ? '#00bfff' : e.created_by === 'dark' ? '#bb66ff' : e.created_by === 'twilight' ? '#00ffff' : '#ffd700';
+    ctx.beginPath(); ctx.arc(px, py, e.visual_params?.is_city_hub ? 6 : 3.5, 0, Math.PI * 2); ctx.fill();
+    if (e.visual_params?.is_city_hub || e.entity_type === 'portale') {
+      ctx.fillStyle = '#ffffff'; ctx.font = '10px sans-serif'; ctx.fillText(e.name.slice(0, 18), px + 8, py + 3);
+    }
+  });
+  const mx = ((myAvatarMesh.position.x + 10000) / 20000) * W, my = ((myAvatarMesh.position.z + 10000) / 20000) * H;
+  ctx.fillStyle = '#00ff88'; ctx.beginPath(); ctx.arc(mx, my, 5.5, 0, Math.PI * 2); ctx.fill();
+  canvas.onclick = ev => {
+    const r = canvas.getBoundingClientRect();
+    teleportTo(Math.round(((ev.clientX - r.left) / r.width) * 20000 - 10000), Math.round(((ev.clientY - r.top) / r.height) * 20000 - 10000));
+    closeModals();
   };
-  drawDot(0, -7500, '#ffd700', 5);
-  drawDot(0, 7500, '#9b30ff', 5);
-  [-3000, 0, 3000].forEach(bx => drawDot(bx, 0, '#d4af37', 2.5));
-  colliders.forEach(c => { if (c.r > 1.8) drawDot(c.x, c.z, '#e0b0ff', 2.5); });
-  ctx.fillStyle = '#00ffff'; ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
 }
 
-// 7. RENDERING ENTITÀ CREATE DALLE DIVINITÀ
-function renderEntity3D(ent) {
-  const vp = ent.visual_params || {};
-  const col = new THREE.Color(vp.color || '#d4af37');
-  const s = vp.scala || 1;
-  const g = new THREE.Group();
-
-  if (vp.is_npc) {
-    const npc = buildAvatarMesh({ color: vp.color, isArtifact: vp.isArtifact, hair: 'corti', horns: ent.created_by === 'dark' ? 'punte' : 'nessuna', ...vp }, ent.name);
-    npc.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
-    scene.add(npc);
-    colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 0.7 });
-    animatedEntities.push({ mesh: npc, rotY: 0.008 });
-    return;
-  }
-
-  if (vp.procedural_script) {
-    try {
-      const factory = new Function('THREE', 'group', 'window', 'document', 'fetch', 'localStorage', vp.procedural_script);
-      const tickFn = factory(THREE, g, undefined, undefined, undefined, undefined);
-      if (typeof tickFn === 'function') animatedEntities.push({ customTick: tickFn });
-    } catch (e) {}
-  } else if (vp.custom_blueprint && Array.isArray(vp.parti) && vp.parti.length > 0) {
-    vp.parti.forEach(pt => {
-      let geo;
-      if (pt.geo === 'sfera') geo = new THREE.SphereGeometry(0.6, 14, 12);
-      else if (pt.geo === 'cono') geo = new THREE.ConeGeometry(0.6, 1.2, 8);
-      else if (pt.geo === 'toro') geo = new THREE.TorusGeometry(0.7, 0.14, 8, 20);
-      else if (pt.geo === 'cristallo') geo = new THREE.OctahedronGeometry(0.65, 0);
-      else if (pt.geo === 'arco') geo = new THREE.TorusGeometry(0.8, 0.15, 8, 16, Math.PI);
-      else geo = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
-      const pCol = new THREE.Color(pt.color || '#d4af37');
-      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: pCol, metalness: pt.metallo ? 0.75 : 0.2, roughness: 0.3, emissive: pt.luce ? pCol : 0x000000, emissiveIntensity: pt.luce ? 0.65 : 0 }));
-      mesh.position.set(pt.px || 0, pt.py || 0.5, pt.pz || 0);
-      mesh.rotation.set(pt.rx || 0, pt.ry || 0, pt.rz || 0);
-      mesh.scale.set(pt.sx || 1, pt.sy || 1, pt.sz || 1);
-      g.add(mesh);
-      if (pt.ruotaY) animatedEntities.push({ mesh, rotY: pt.ruotaY });
-    });
-  } else {
-    const forma = vp.forma || (ent.entity_type === 'fauna' ? 'creatura_meccanica' : ent.entity_type === 'flora' ? 'cristallo' : 'torre_ingranaggi');
-    const mat = new THREE.MeshStandardMaterial({ color: col, metalness: 0.6, roughness: 0.3 });
-    const glowMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.55 });
-    if (forma === 'cupola_aether') {
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.0, 2.0, 14), mat); b.position.y = 1.0;
-      const d = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), glowMat); d.position.y = 2.0;
-      g.add(b, d);
-    } else if (forma === 'obelisco_runico') {
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(1.6, 7.5, 5), mat); sp.position.y = 3.75;
-      const rg = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.16, 8, 20), glowMat); rg.position.y = 4.8; rg.rotation.x = Math.PI / 2;
-      g.add(sp, rg); animatedEntities.push({ mesh: rg, rotY: 0.03 });
-    } else if (forma === 'cristallo') {
-      const cr = new THREE.Mesh(new THREE.OctahedronGeometry(1.1, 0), glowMat); cr.position.y = 1.5;
-      g.add(cr); animatedEntities.push({ mesh: cr, rotY: 0.025 });
-    } else {
-      const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.2, 6.0, 12), mat); tw.position.y = 3.0;
-      const gr = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.24, 8, 16), glowMat); gr.position.y = 4.6; gr.rotation.x = Math.PI / 2;
-      g.add(tw, gr); animatedEntities.push({ mesh: gr, rotY: -0.025 });
+async function initAuthAndProfile() {
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if (session?.user) {
+    authUser = session.user; myPlayerId = authUser.id;
+    const { data: prof } = await supabaseClient.from('profiles').select('*').eq('id', myPlayerId).single();
+    if (prof) {
+      myProfile = prof; myUsername = prof.username || myUsername;
+      document.getElementById('player-name').innerText = myUsername;
+      document.getElementById('auth-status').innerHTML = `✅ Connesso come <b>${authUser.email}</b> (${prof.role === 'demigod_creator' ? '👑 Semidio Creatore' : 'Eroe'})`;
+      if (prof.role === 'demigod_creator') document.getElementById('btn-creator-panel').style.display = 'inline-block';
+    }
+    const { data: av } = await supabaseClient.from('avatars').select('*').eq('user_id', myPlayerId).single();
+    if (av?.visual_dna) {
+      myDNA = av.visual_dna; myEquipped = av.equipped_items || {};
+      scene.remove(myAvatarMesh);
+      myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
+      myAvatarMesh.position.set(av.pos_x || 0, 0, av.pos_z || 65);
+      scene.add(myAvatarMesh);
     }
   }
+  updateHUDWallet();
+}
 
-  const lbl = makeLabel(ent.name, vp.color || '#ffd700');
-  lbl.position.y = 6.8;
-  g.add(lbl);
-  g.scale.set(s, s, s);
-  g.position.set(ent.pos_x, getTerrainHeight(ent.pos_x, ent.pos_z), ent.pos_z);
-  scene.add(g);
-  colliders.push({ x: ent.pos_x, z: ent.pos_z, r: 2.3 * s });
+async function loginUser() {
+  const { error } = await supabaseClient.auth.signInWithPassword({ email: document.getElementById('auth-email').value.trim(), password: document.getElementById('auth-pass').value });
+  if (error) return alert('Errore login: ' + error.message);
+  location.reload();
+}
 
-  if (vp.is_portal || ent.entity_type === 'portale' || ent.entity_type === 'insediamento') {
-    const ps = document.getElementById('portal-select');
-    if (ps) {
-      const o = document.createElement('option');
-      o.value = `${ent.pos_x},${ent.pos_z + 15}`;
-      o.text = `🌀 ${ent.name} (${Math.round(ent.pos_x)}, ${Math.round(ent.pos_z)})`;
-      ps.appendChild(o);
-    }
+async function registerUser() {
+  const { data, error } = await supabaseClient.auth.signUp({ email: document.getElementById('auth-email').value.trim(), password: document.getElementById('auth-pass').value });
+  if (error) return alert('Errore registrazione: ' + error.message);
+  if (data.user) {
+    await supabaseClient.from('profiles').upsert({ id: data.user.id, username: myUsername, copper_balance: 2500 });
+    alert('Account creato! Ora sei connesso in modo permanente.');
+    location.reload();
   }
 }
 
-async function initGame() {
-  document.getElementById('player-name').innerText = myUsername;
-  document.getElementById('nick-input').value = myUsername;
-
-  const { data: world } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
-  if (!world) return;
-  currentWorld = world;
-  document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
-  document.getElementById('deities-subtitle').innerText = `☀️ ${world.deity_light_name} vs 🌑 ${world.deity_dark_name}`;
-
-  const { data: ents } = await supabaseClient.from('world_entities').select('*').eq('world_id', world.id);
-  if (ents) ents.forEach(renderEntity3D);
-
-  const { data: races } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', world.id).eq('category', 'razza_giocabile');
-  const sel = document.getElementById('race-select');
-  if (races && sel) {
-    races.forEach(r => {
-      window._raceCatalog[r.name] = r.rules || {};
-      const opt = document.createElement('option');
-      opt.value = r.name + '|' + Boolean(r.rules?.is_artefatto);
-      opt.text = (r.rules?.is_artefatto ? '⚙️ ' : '✨ ') + r.name + ` (HP ${(r.rules?.bonus_hp||0)>=0?'+':''}${r.rules?.bonus_hp||0} | Mana ${(r.rules?.bonus_mana||0)>=0?'+':''}${r.rules?.bonus_mana||0})`;
-      sel.appendChild(opt);
-    });
-    sel.onchange = () => {
-      const rName = sel.value.split('|')[0];
-      const info = window._raceCatalog[rName];
-      const box = document.getElementById('race-details-box');
-      if (!box) return;
-      box.innerHTML = info
-        ? `<b>${rName}</b>: ${info.descrizione || ''}<br>✨ <b>Abilità:</b> ${info.abilita_passiva || '-'} | ⚠️ <b>Debolezza:</b> ${info.debolezza || '-'}<br>📏 Altezza: ${info.altezza_scala||1}x | 💪 Corporatura: ${info.corporatura||1}x | ❤️ HP: ${100 + (info.bonus_hp||0)} | 💧 Mana: ${100 + (info.bonus_mana||0)}`
-        : 'Razza base del Mondo Spezzato (HP 100 | Mana 100).';
-    };
-  }
+async function logoutUser() { await supabaseClient.auth.signOut(); location.reload(); }
+function toggleP2P() {
+  myProfile.p2p_bandwidth_active = !myProfile.p2p_bandwidth_active;
+  document.getElementById('btn-p2p').innerText = myProfile.p2p_bandwidth_active ? '🟢 Condivisione Banda P2P: ATTIVA (+5 Rame/min)' : '🔌 Attiva Condivisione Banda P2P';
 }
+setInterval(() => { if (myProfile.p2p_bandwidth_active) { myProfile.copper_balance = (Number(myProfile.copper_balance) || 0) + 5; updateHUDWallet(); } }, 60000);
 
-// 8. MODALI, AVATAR & PREGHIERE
-function closeModals() { document.querySelectorAll('.modal').forEach(m => m.classList.remove('active')); }
-
-async function openModal(id) {
-  closeModals();
-  document.getElementById(id).classList.add('active');
-  if (!currentWorld) return;
-
-  if (id === 'modal-pray') {
-    const { data } = await supabaseClient.from('player_prayers').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(6);
-    let hist = document.getElementById('prayers-history');
-    if (!hist) {
-      hist = document.createElement('div'); hist.id = 'prayers-history'; hist.style.marginTop = '12px';
-      document.getElementById('modal-pray').appendChild(hist);
-    }
-    hist.innerHTML = '<div style="font-size:12px;color:#d4af37;margin-bottom:6px;">📜 Ultime Preghiere agli Altari:</div>' +
-      (data?.length ? data.map(p => `<div class="card-item ${p.target_deity === 'dark' ? 'card-dark' : ''}"><b>${p.username}</b> (${p.processed ? '✅ Letta dalle IA' : '⏳ In attesa'}): "${p.prayer_text}"</div>`).join('') : '<div class="card-item">Nessuna preghiera ancora inviata.</div>');
-  }
-  if (id === 'modal-divine') {
-    const { data } = await supabaseClient.from('divine_logs').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(15);
-    document.getElementById('divine-logs-list').innerHTML = data?.length ? data.map(l => `<div class="card-item ${l.speaker === 'dark' ? 'card-dark' : ''}"><b>[Turno ${l.turn_number} - ${l.speaker.toUpperCase()}]</b>: ${l.message}</div>`).join('') : '<div class="card-item">Nessuna voce ancora udita.</div>';
-  }
-  if (id === 'modal-laws') {
-    const { data } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false });
-    document.getElementById('primitives-list').innerHTML = data?.length ? data.map(p => `<div class="card-item ${p.creator === 'dark' ? 'card-dark' : ''}"><b>${p.name}</b> <i>(${p.category})</i><br>${p.rules?.descrizione || ''}</div>`).join('') : '<div class="card-item">Nessuna legge ancora forgiata.</div>';
-  }
-  if (id === 'modal-book') {
-    const { data } = await supabaseClient.from('world_chapters').select('*').eq('world_id', currentWorld.id).order('chapter_number', { ascending: false });
-    document.getElementById('chapters-list').innerHTML = data?.length ? data.map(c => `<div class="card-item"><h3 style="color:#ffd700;margin-bottom:4px;">${c.title}</h3><p>${c.content}</p></div>`).join('') : '<div class="card-item">Il Libro del Mondo verrà scritto domenica sera (o con ?force_chapter=true).</div>';
-  }
+function renderDynamicRaceControls(raceName) {
+  const info = window._raceCatalog[raceName];
+  const vars = info?.variabili_razza || {
+    occhi: ['dorati','azzurri','violetti','smeraldo','meccanici'],
+    naso: ['dritto','aquilino','affilato','piatto','ottone'],
+    mento: ['scolpito','affilato','squadrato','zanne','runico'],
+    capelli: ['chioma_fluente','treccia_norrena','cresta_vapore','bobine_rame','rasati'],
+    tatuaggi: ['nessuno','rune_solari','circuiti_vapore','cicatrici_abisso','tribali_crepuscolo'],
+    extra: ['nessuno','ali_meccaniche','corna_ricurve','coda_eterea','aureola_ingranaggi']
+  };
+  document.getElementById('race-details-box').innerHTML = info
+    ? `<b>${raceName}</b> (${info.silhouette || 'umana'}): ${info.descrizione || ''}<br>✨ <b>Abilità:</b> ${info.abilita_passiva || '-'} | ⚠️ <b>Debolezza:</b> ${info.debolezza || '-'}`
+    : 'Seleziona una razza forgiata dalle IA per sbloccare le varianti anatomiche della specie.';
+  document.getElementById('dynamic-race-fields').innerHTML = Object.entries(vars).map(([part, opts]) => `
+    <div class="form-group"><label>${part.toUpperCase()} (Varianti di Razza)</label>
+    <select id="var-${part}">${(Array.isArray(opts) ? opts : []).map(o => `<option value="${o}" ${myDNA[part] === o ? 'selected' : ''}>${o.replace(/_/g, ' ')}</option>`).join('')}</select></div>
+  `).join('');
 }
 
 async function saveAvatarDNA() {
   const [raceName, isArt] = document.getElementById('race-select').value.split('|');
   const newNick = document.getElementById('nick-input').value.trim();
-  if (newNick) {
-    myUsername = newNick;
-    localStorage.setItem('ms_username', myUsername);
-    document.getElementById('player-name').innerText = myUsername;
-  }
-  const rMeta = (window._raceCatalog && window._raceCatalog[raceName]) || {};
+  if (newNick) { myUsername = newNick; localStorage.setItem('ms_username', myUsername); document.getElementById('player-name').innerText = myUsername; }
+  const rMeta = window._raceCatalog[raceName] || {};
   myDNA = {
-    race: raceName,
-    hair: document.getElementById('hair-select').value,
-    beard: document.getElementById('beard-select').value,
-    horns: document.getElementById('horns-select').value,
-    color: document.getElementById('color-select').value,
-    isArtifact: isArt === 'true',
-    altezza_scala: rMeta.altezza_scala || 1,
-    corporatura: rMeta.corporatura || 1,
-    tratti_nativi: rMeta.tratti_nativi || 'nessuno',
-    colore_pelle: rMeta.colore_pelle || null
+    race: raceName, silhouette: rMeta.silhouette || (isArt === 'true' ? 'automa' : 'umana'), isArtifact: isArt === 'true',
+    altezza: Number(document.getElementById('height-slider').value), muscolosita: Number(document.getElementById('musc-slider').value),
+    color: document.getElementById('color-select').value, colore_pelle: rMeta.palette_pelle?.[0] || null
   };
+  ['occhi','naso','mento','capelli','tatuaggi','extra'].forEach(k => { const el = document.getElementById('var-' + k); if (el) myDNA[k] = el.value; });
   localStorage.setItem('ms_dna', JSON.stringify(myDNA));
-  document.getElementById('hp-val').innerText = 100 + (Number(rMeta.bonus_hp) || 0);
-  document.getElementById('mana-val').innerText = 100 + (Number(rMeta.bonus_mana) || 0);
-
   const oldPos = myAvatarMesh.position.clone();
   scene.remove(myAvatarMesh);
-  myAvatarMesh = buildAvatarMesh(myDNA, myUsername);
+  myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
   myAvatarMesh.position.copy(oldPos);
   scene.add(myAvatarMesh);
-
   if (currentWorld) {
     await supabaseClient.from('profiles').upsert({ id: myPlayerId, username: myUsername });
-    await supabaseClient.from('avatars').upsert({
-      user_id: myPlayerId, world_id: currentWorld.id,
-      race_name: raceName, is_artifact_race: myDNA.isArtifact, visual_dna: myDNA
-    });
+    await supabaseClient.from('avatars').upsert({ user_id: myPlayerId, world_id: currentWorld.id, race_name: raceName, is_artifact_race: myDNA.isArtifact, visual_dna: myDNA, equipped_items: myEquipped });
   }
   closeModals();
 }
 
+function equipItem(itemId) {
+  const item = worldItemsCatalog.find(i => i.id === itemId);
+  if (!item) return;
+  if (myEquipped[item.slot]?.id === item.id) delete myEquipped[item.slot];
+  else myEquipped[item.slot] = item;
+  localStorage.setItem('ms_equipped', JSON.stringify(myEquipped));
+  const oldPos = myAvatarMesh.position.clone();
+  scene.remove(myAvatarMesh);
+  myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
+  myAvatarMesh.position.copy(oldPos);
+  scene.add(myAvatarMesh);
+  openModal('modal-gear');
+}
+
+function closeModals() { document.querySelectorAll('.modal').forEach(m => m.classList.remove('active')); }
+
+async function openModal(id) {
+  closeModals();
+  document.getElementById(id).classList.add('active');
+  if (id === 'modal-map') { drawFullWorldMap(); return; }
+  if (id === 'modal-avatar') {
+    document.getElementById('nick-input').value = myUsername;
+    renderDynamicRaceControls(document.getElementById('race-select').value.split('|')[0]);
+    return;
+  }
+  if (id === 'modal-sheet') {
+    const cyc = getCelestialCycle();
+    const gb = Object.values(myEquipped).reduce((acc, it) => ({ hp: acc.hp + (it.bonuses?.hp || 0), mana: acc.mana + (it.bonuses?.mana || 0), forza: acc.forza + (it.bonuses?.forza || 0) }), { hp: 0, mana: 0, forza: 0 });
+    const rMeta = window._raceCatalog[myDNA.race] || {};
+    document.getElementById('hero-sheet-body').innerHTML = `
+      <div class="card-item"><b>${myUsername}</b> — Razza: <b>${myDNA.race}</b> (${myProfile.role === 'demigod_creator' ? '👑 Semidio Creatore' : 'Avventuriero'})<br>
+      ❤️ HP Max: <b>${100 + (rMeta.bonus_hp || 0) + gb.hp}</b> | 💧 Mana Max: <b>${100 + (rMeta.bonus_mana || 0) + gb.mana}</b> | ⚔️ Forza Base: <b>${10 + gb.forza}</b><br>
+      🐾 Pet: <b>${myPet ? myPet.name : 'Nessuno'}</b></div>
+      <div class="card-item card-twi"><b>${cyc.phase}</b> — Regole di Forza Attive: <b>${cyc.bonusText}</b></div>`;
+    return;
+  }
+  if (!currentWorld) return;
+
+  if (id === 'modal-gear') {
+    const slots = ['elmo','corazza','spallacci','guanti','schinieri','mantello'];
+    document.getElementById('equipped-summary').innerHTML = '<b>Equipaggiamento Indossato:</b><br>' + slots.map(s => `${s.toUpperCase()}: <b>${myEquipped[s]?.name || 'Vuoto'}</b>`).join(' | ');
+    const { data } = await supabaseClient.from('world_items').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false });
+    worldItemsCatalog = data || [];
+    document.getElementById('items-catalog-list').innerHTML = worldItemsCatalog.length
+      ? worldItemsCatalog.map(it => `<div class="card-item ${it.created_by === 'dark' ? 'card-dark' : ''}"><b>${it.name}</b> [${it.slot.toUpperCase()} — ${it.style} in ${it.material}]<br>${it.description || ''}<br>Bonus: +${it.bonuses?.hp||0} HP, +${it.bonuses?.mana||0} Mana, +${it.bonuses?.forza||0} Forza <button style="float:right;" onclick="equipItem('${it.id}')">${myEquipped[it.slot]?.id === it.id ? '✅ Rimuovi' : '🛡️ Indossa in 3D'}</button></div>`).join('')
+      : '<div class="card-item">Nessuna armatura o vestito ancora forgiato.</div>';
+  }
+  if (id === 'modal-comics') {
+    const { data } = await supabaseClient.from('divine_logs').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(24);
+    document.getElementById('comics-list').innerHTML = data?.length
+      ? data.reverse().map(l => `<div class="comic-bubble ${l.speaker === 'dark' ? 'comic-dark' : l.speaker === 'twilight' ? 'comic-twi' : 'comic-light'}"><div style="font-size:10px;opacity:0.8;margin-bottom:3px;">${l.speaker === 'dark' ? '🌑' : l.speaker === 'twilight' ? '⚖️' : '☀️'} Turno #${l.turn_number}</div>${l.message}</div>`).join('')
+      : '<div class="card-item">Nessun dialogo registrato.</div>';
+  }
+  if (id === 'modal-pray') {
+    const { data } = await supabaseClient.from('player_prayers').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(6);
+    document.getElementById('prayers-history').innerHTML = '<div style="font-size:11px;color:#d4af37;margin-bottom:5px;">📜 Ultime Preghiere:</div>' +
+      (data?.length ? data.map(p => `<div class="card-item"><b>${p.username}</b> (${p.processed ? '✅ Letta' : '⏳ In attesa'}): "${p.prayer_text}"</div>`).join('') : '<div class="card-item">Nessuna preghiera recente.</div>');
+  }
+  if (id === 'modal-laws') {
+    const { data } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false });
+    const { data: rivs } = await supabaseClient.from('world_rivalries').select('*').eq('world_id', currentWorld.id).eq('active', true);
+    document.getElementById('primitives-list').innerHTML =
+      (rivs?.length ? '<h3 style="color:#ff8c00;font-size:13px;margin-bottom:6px;">⚔️ Rivalità Epiche Attive</h3>' + rivs.map(r => `<div class="card-item card-dark"><b>${r.faction_a.toUpperCase()} vs ${r.faction_b.toUpperCase()}</b> (${r.tension}%): ${r.subject}</div>`).join('') : '') +
+      (data?.length ? data.map(p => `<div class="card-item ${p.creator === 'dark' ? 'card-dark' : ''}"><b>${p.name}</b> <i>(${p.category})</i><br>${p.rules?.descrizione || ''}</div>`).join('') : '');
+  }
+  if (id === 'modal-book') {
+    const { data } = await supabaseClient.from('world_chapters').select('*').eq('world_id', currentWorld.id).order('chapter_number', { ascending: true });
+    document.getElementById('chapters-list').innerHTML = data?.length
+      ? data.map(c => `<div class="card-item"><h3 style="color:#ffd700;margin-bottom:5px;">${c.title}</h3><p>${c.content}</p></div>`).join('')
+      : '<div class="card-item">Il Prologo e i Capitoli appariranno qui al prossimo ciclo.</div>';
+  }
+  if (id === 'modal-creator') {
+    const { data } = await supabaseClient.from('creator_whispers').select('*').eq('world_id', currentWorld.id).order('created_at', { ascending: false }).limit(10);
+    document.getElementById('creator-whispers-list').innerHTML = data?.length
+      ? data.map(w => `<div class="card-item ${w.sender === 'creator' ? 'card-twi' : ''}"><b>${w.sender === 'creator' ? '👑 TU (Architetto)' : '🔮 Risposta IA (' + w.sender + ')'}:</b> ${w.message}</div>`).join('')
+      : '<div class="card-item">Nessun ordine privato ancora inviato.</div>';
+  }
+}
+
 async function sendPrayer() {
-  const target = document.getElementById('prayer-target').value;
   const text = document.getElementById('prayer-text').value.trim();
   if (!text || !currentWorld) return;
-  const { error } = await supabaseClient.from('player_prayers').insert({
-    world_id: currentWorld.id, user_id: myPlayerId,
-    username: myUsername, target_deity: target, prayer_text: text
+  await supabaseClient.from('player_prayers').insert({ world_id: currentWorld.id, user_id: myPlayerId, username: myUsername, target_deity: document.getElementById('prayer-target').value, prayer_text: text });
+  document.getElementById('prayer-text').value = ''; openModal('modal-pray');
+}
+
+async function sendCreatorWhisper() {
+  const msg = document.getElementById('creator-msg').value.trim();
+  if (!msg || !currentWorld) return;
+  await supabaseClient.from('creator_whispers').insert({ world_id: currentWorld.id, sender: 'creator', message: msg });
+  document.getElementById('creator-msg').value = ''; openModal('modal-creator');
+}
+
+async function triggerImmediateTurn(forceChapter) {
+  alert('Invocazione della Triade in corso... Attendi qualche secondo.');
+  const r = await fetch(forceChapter ? '/api/turn?force_chapter=true' : '/api/turn?force_all=true');
+  const j = await r.json();
+  alert('Turno #' + j.turnNumber + ' completato! Skill eseguite: ' + (j.executedSkills?.length || 0));
+  location.reload();
+}
+
+async function initGame() {
+  await initAuthAndProfile();
+  const { data: world } = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
+  if (!world) return;
+  currentWorld = world;
+  document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
+  document.getElementById('deities-subtitle').innerText = `☀️ ${world.deity_light_name} vs 🌑 ${world.deity_dark_name} vs ⚖️ ${world.deity_twilight_name || 'Crepuscolo'}`;
+  if (world.territory_balance) {
+    document.getElementById('bal-light').style.width = (world.territory_balance.light || 34) + '%';
+    document.getElementById('bal-twi').style.width = (world.territory_balance.twilight || 33) + '%';
+    document.getElementById('bal-dark').style.width = (world.territory_balance.dark || 33) + '%';
+  }
+  const { data: ents } = await supabaseClient.from('world_entities').select('*').eq('world_id', world.id);
+  if (ents) ents.forEach(renderEntity3D);
+
+  const { data: races } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', world.id).eq('category', 'razza_giocabile');
+  const sel = document.getElementById('race-select');
+  const baseRaces = [
+    { name: 'Umano', rules: { silhouette: 'umana', descrizione: 'Equilibrato e versatile.' } },
+    { name: 'Elfo Silvano', rules: { silhouette: 'elfica', descrizione: 'Orecchie lunghe, grazia solare.' } },
+    { name: 'Nano Ingegnere', rules: { silhouette: 'nanica', descrizione: 'Possente, barba intrecciata, maestro d’ottone.' } },
+    { name: 'Orco delle Forge', rules: { silhouette: 'orchesca', descrizione: 'Massiccio con zanne possenti.' } },
+    { name: 'Stirpe dell’Abisso', rules: { silhouette: 'demoniaca', descrizione: 'Corna, coda e affinità con l’ombra.' } },
+    { name: 'Automa d’Ottone', rules: { silhouette: 'automa', is_artefatto: true, descrizione: 'Costrutto meccanico con ingranaggio dorsale.' } }
+  ];
+  [...baseRaces, ...(races || [])].forEach(r => {
+    window._raceCatalog[r.name] = r.rules || {};
+    const opt = document.createElement('option');
+    opt.value = r.name + '|' + Boolean(r.rules?.is_artefatto);
+    opt.text = (r.rules?.is_artefatto ? '⚙️ ' : '✨ ') + r.name;
+    sel.appendChild(opt);
   });
-  if (error) { alert('Errore invio: ' + error.message); return; }
-  document.getElementById('prayer-text').value = '';
-  openModal('modal-pray');
+  sel.onchange = () => renderDynamicRaceControls(sel.value.split('|')[0]);
+
+  supabaseClient.channel('world-v7')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'world_entities' }, p => { if (p.new.world_id === world.id) renderEntity3D(p.new); })
+    .subscribe();
 }
 
 function animate() {
   requestAnimationFrame(animate);
-  updateMovement();
-  drawMinimap();
+  updateMovement(); drawMinimap();
+  const cyc = getCelestialCycle();
+  document.getElementById('cycle-status').innerHTML = `${cyc.phase} | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">${document.getElementById('wallet-hud')?.innerText || '0 Oro 25 Arg 0 Ram'}</span>`;
   animatedEntities.forEach(a => {
     if (a.rotX) a.mesh.rotation.x += a.rotX;
     if (a.rotY) a.mesh.rotation.y += a.rotY;
     if (a.rotZ) a.mesh.rotation.z += a.rotZ;
+    if (a.patrolOriginX !== undefined) {
+      const t = Date.now() * 0.0006 + a.phase;
+      a.mesh.position.x = a.patrolOriginX + Math.cos(t) * 6; a.mesh.position.z = a.patrolOriginZ + Math.sin(t) * 6; a.mesh.rotation.y = -t;
+    }
     if (a.customTick) { try { a.customTick(Date.now() * 0.001); } catch (e) {} }
   });
   renderer.render(scene, camera);
 }
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-initGame();
-animate();
+window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+initGame(); animate();

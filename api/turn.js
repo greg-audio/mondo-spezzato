@@ -1,3 +1,4 @@
+const GUARD = require("../skills/sentiment_guard");
 const fs = require("fs");
 const path = require("path");
 const SKILLS = require("../skills");

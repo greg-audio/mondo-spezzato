@@ -1,33 +1,27 @@
 module.exports = {
-  desc: 'create_race_or_npc: {modalita:"razza_giocabile|npc_3d", nome, is_artefatto:false, descrizione, abilita_passiva, debolezza, bonus_hp:0, bonus_mana:0, altezza_scala:1.0, corporatura:1.0, tratti_nativi:"nessuno|corna|ali_meccaniche|nucleo_vapore", colore_pelle:"#dcb896", x, z, color} — crea una Razza giocabile completa con morfologia 3D e statistiche (che appare subito nel menu Avatar) oppure un NPC vivo',
-  run: (ctx, p) => {
-    const stats = {
+  desc: 'create_race_or_npc: {modalita:"razza_giocabile", nome, is_artefatto:false, silhouette:"umana|elfica|nanica|orchesca|demoniaca|automa|golem", descrizione, abilita_passiva, debolezza, bonus_hp:10, bonus_mana:10, altezza_min:0.9, altezza_max:1.15, variabili_razza:{occhi:["dorati","azzurri","violetti","smeraldo","meccanici"], naso:["dritto","aquilino","affilato","piatto","ottone"], mento:["scolpito","affilato","squadrato","zanne","runico"], capelli:["chioma_fluente","treccia_norrena","cresta_vapore","bobine_rame","rasati"], tatuaggi:["nessuno","rune_solari","circuiti_vapore","cicatrici_abisso","tribali_crepuscolo"], extra:["nessuno","ali_meccaniche","corna_ricurve","coda_eterea","aureola_ingranaggi"]}, palette_pelle:["#dcb896","#c68642","#e5c488","#5c5866","#2d1b3d"]} — crea una Razza giocabile completa con silhouette unica e 5-6 variabili personalizzabili per ogni parte del corpo',
+  run: (ctx, p) => ctx.sb('divine_primitives', 'POST', {
+    world_id: ctx.wid, creator: ctx.side, category: 'razza_giocabile',
+    name: p.nome || 'Aether-Eldar',
+    rules: {
       descrizione: p.descrizione || '',
-      abilita_passiva: p.abilita_passiva || 'Adattamento Etereo',
-      debolezza: p.debolezza || 'Nessuna',
+      abilita_passiva: p.abilita_passiva || 'Risonanza Eterea',
+      debolezza: p.debolezza || 'Instabilità al Crepuscolo',
       is_artefatto: Boolean(p.is_artefatto),
-      bonus_hp: Math.max(-30, Math.min(80, Number(p.bonus_hp) || 0)),
-      bonus_mana: Math.max(-30, Math.min(80, Number(p.bonus_mana) || 0)),
-      altezza_scala: Math.max(0.72, Math.min(1.38, Number(p.altezza_scala) || 1.0)),
-      corporatura: Math.max(0.8, Math.min(1.4, Number(p.corporatura) || 1.0)),
-      tratti_nativi: p.tratti_nativi || 'nessuno',
-      colore_pelle: p.colore_pelle || (p.is_artefatto ? '#c59b27' : '#dcb896')
-    };
-
-    if (p.modalita === 'razza_giocabile') {
-      return ctx.sb('divine_primitives', 'POST', {
-        world_id: ctx.wid, creator: ctx.side, category: 'razza_giocabile',
-        name: p.nome || 'Stirpe del Vapore',
-        rules: stats
-      });
+      silhouette: p.silhouette || (p.is_artefatto ? 'automa' : 'elfica'),
+      bonus_hp: Math.max(-20, Math.min(80, Number(p.bonus_hp) || 10)),
+      bonus_mana: Math.max(-20, Math.min(80, Number(p.bonus_mana) || 10)),
+      altezza_min: Number(p.altezza_min) || 0.9,
+      altezza_max: Number(p.altezza_max) || 1.15,
+      variabili_razza: p.variabili_razza || {
+        occhi: ['dorati', 'azzurri', 'violetti', 'smeraldo', 'meccanici'],
+        naso: ['dritto', 'aquilino', 'affilato', 'piatto', 'ottone'],
+        mento: ['scolpito', 'affilato', 'squadrato', 'zanne', 'runico'],
+        capelli: ['chioma_fluente', 'treccia_norrena', 'cresta_vapore', 'bobine_rame', 'rasati'],
+        tatuaggi: ['nessuno', 'rune_solari', 'circuiti_vapore', 'cicatrici_abisso', 'tribali_crepuscolo'],
+        extra: ['nessuno', 'ali_meccaniche', 'corna_ricurve', 'coda_eterea', 'aureola_ingranaggi']
+      },
+      palette_pelle: Array.isArray(p.palette_pelle) ? p.palette_pelle : ['#dcb896', '#c68642', '#e5c488', '#5c5866', '#2d1b3d']
     }
-    return ctx.sb('world_entities', 'POST', {
-      world_id: ctx.wid, created_by: ctx.side, entity_type: 'npc_vivo',
-      name: p.nome || 'Sentinella', biome: ctx.side,
-      pos_x: Math.max(-8500, Math.min(8500, Number(p.x) || 0)),
-      pos_z: Math.max(-8500, Math.min(8500, Number(p.z) || 0)),
-      visual_params: { is_npc: true, color: p.color || (ctx.side === 'light' ? '#ffd700' : '#9b30ff'), ...stats },
-      metadata: stats
-    });
-  }
+  })
 };
