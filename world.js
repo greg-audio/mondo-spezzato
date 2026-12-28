@@ -28,6 +28,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 if (window.HQGraphics) HQGraphics.initToneMapping(renderer);
 renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; renderer.domElement.style.display = 'block'; container.appendChild(renderer.domElement);
+const orbitCtrl = THREE.OrbitControls ? new THREE.OrbitControls(camera, renderer.domElement) : null;
+if (orbitCtrl) { orbitCtrl.enableDamping = true; orbitCtrl.dampingFactor = 0.08; orbitCtrl.maxPolarAngle = Math.PI * 0.48; orbitCtrl.minDistance = 4; orbitCtrl.maxDistance = 45; }
 
 const hemiLight = new THREE.HemisphereLight(0xfff2cc, 0x261a3d, 0.9);
 scene.add(hemiLight);
@@ -456,8 +458,8 @@ function updateMovement() {
     myPetMesh.position.z += (myAvatarMesh.position.z + 2.2 - myPetMesh.position.z) * 0.05;
   }
   const dist = camDist;
-  camera.position.set(myAvatarMesh.position.x + Math.sin(camAngle) * dist * Math.cos(camPitch), myAvatarMesh.position.y + 1.8 + Math.sin(camPitch) * dist, myAvatarMesh.position.z + Math.cos(camAngle) * dist * Math.cos(camPitch));
-  camera.lookAt(myAvatarMesh.position.x, myAvatarMesh.position.y + 1.8, myAvatarMesh.position.z);
+  if (!orbitCtrl) camera.position.set(myAvatarMesh.position.x + Math.sin(camAngle) * dist * Math.cos(camPitch), myAvatarMesh.position.y + 1.8 + Math.sin(camPitch) * dist, myAvatarMesh.position.z + Math.cos(camAngle) * dist * Math.cos(camPitch));
+  if (orbitCtrl) { orbitCtrl.target.set(myAvatarMesh.position.x, myAvatarMesh.position.y + 1.8, myAvatarMesh.position.z); orbitCtrl.update(); camAngle = Math.atan2(camera.position.x - myAvatarMesh.position.x, camera.position.z - myAvatarMesh.position.z); } else { camera.lookAt(myAvatarMesh.position.x, myAvatarMesh.position.y + 1.8, myAvatarMesh.position.z); }
 
   if (isMoving && currentWorld && Date.now() - lastSync > 1500) {
     lastSync = Date.now();
