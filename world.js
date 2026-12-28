@@ -26,7 +26,7 @@ scene.fog = new THREE.FogExp2(0x161024, 0.0008);
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3600);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
+if (window.HQGraphics) HQGraphics.initToneMapping(renderer);
 container.appendChild(renderer.domElement);
 
 const hemiLight = new THREE.HemisphereLight(0xfff2cc, 0x261a3d, 0.9);
@@ -40,13 +40,12 @@ const moonOrb = new THREE.Mesh(new THREE.SphereGeometry(38, 16, 16), new THREE.M
 scene.add(sunOrb, moonOrb);
 
 function makePBRMaterial(matType, customHex) {
-  const col = new THREE.Color(customHex || '#d4af37');
-  if (matType === 'legno_cuoio' || matType === 'legno') return new THREE.MeshStandardMaterial({ color: customHex || 0x7c4d25, roughness: 0.85, metalness: 0.05 });
-  if (matType === 'lamiera') return new THREE.MeshStandardMaterial({ color: customHex || 0x4b5563, roughness: 0.45, metalness: 0.82 });
-  if (matType === 'marmo_acciaio' || matType === 'marmo') return new THREE.MeshStandardMaterial({ color: customHex || 0xf3efe6, roughness: 0.25, metalness: 0.45 });
-  if (matType === 'ossidiana') return new THREE.MeshStandardMaterial({ color: customHex || 0x1a1026, emissive: 0x3b0764, emissiveIntensity: 0.35, roughness: 0.18, metalness: 0.75 });
-  if (matType === 'cristallo_crepuscolo') return new THREE.MeshStandardMaterial({ color: customHex || 0x00e5ff, emissive: 0x006064, emissiveIntensity: 0.65, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.88 });
-  return new THREE.MeshStandardMaterial({ color: col, roughness: 0.28, metalness: 0.82 });
+  if (matType === "cristallo_crepuscolo") {
+    const col = new THREE.Color(customHex || "#00e5ff");
+    return new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7, roughness: 0.1, metalness: 0.25, transparent: true, opacity: 0.88 });
+  }
+  if (window.HQGraphics) return HQGraphics.makeDetailedMaterial(matType, customHex);
+  return new THREE.MeshStandardMaterial({ color: customHex || 0xd4af37, roughness: 0.35, metalness: 0.7 });
 }
 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), new THREE.MeshStandardMaterial({ color: 0x241e2e, roughness: 0.9 }));
@@ -230,7 +229,11 @@ function buildArchitecturalEntity(ent) {
     const gMat = makePBRMaterial('ottone', col);
     const floor = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 18), mMat); floor.position.y = 0.3;
     const roof = new THREE.Mesh(new THREE.ConeGeometry(10.5, 4.2, 4), gMat); roof.position.set(0, 9.2, 0); roof.rotation.y = Math.PI / 4;
-    g.add(floor, roof);
+    const step2 = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.5, 16.6), mMat); step2.position.y = 0.85;
+    const pediment = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 7.6, 3.2, 3), gMat);
+    pediment.rotation.z = Math.PI / 2; pediment.rotation.y = Math.PI / 2; pediment.position.set(0, 8.6, 8.6);
+    const altarFire = new THREE.PointLight(col, 2.2, 38); altarFire.position.set(0, 4.2, 2);
+    g.add(floor, step2, roof, pediment, altarFire);
     [-5.5, 5.5].forEach(cx => {
       for (let cz = -7; cz <= 7; cz += 3.5) {
         const colMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 6.8, 12), mMat);
@@ -257,6 +260,16 @@ function buildArchitecturalEntity(ent) {
     const roseWindow = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.25, 8, 18), makePBRMaterial('cristallo_crepuscolo', col));
     roseWindow.position.set(0, 7.5, 10.5);
     g.add(naveFloor, spireL, spireR, roseWindow);
+    if (window.HQGraphics) {
+      for (let az = -8; az <= 8; az += 4) {
+        const arch = HQGraphics.buildGothicArch(13.5, 9.2, 0.7, stMat);
+        arch.position.set(0, 0.6, az);
+        g.add(arch);
+      }
+    }
+    const brazierLight = new THREE.PointLight(col, 2.2, 38);
+    brazierLight.position.set(0, 4.5, 4);
+    g.add(brazierLight);
     animatedEntities.push({ mesh: roseWindow, rotZ: 0.015 });
     [-6.5, 6.5].forEach(px => {
       for (let pz = -8; pz <= 8; pz += 4) {
