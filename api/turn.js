@@ -103,14 +103,34 @@ module.exports = async (req, res) => {
       oggetti: items.length
     };
     const saturationPct = Math.min(100, Math.round(((stats.citta * 8) + (stats.geografia * 6) + (stats.npc * 2) + (stats.fauna_flora * 4) + (stats.razze * 8) + (stats.oggetti * 5)) / 2));
-    const speakers = turnNumber % 2 === 1 ? ['light', 'dark', 'twilight', 'light'] : ['dark', 'twilight', 'light', 'dark'];
+    const firstSpeaker = prayers[0]?.target_deity && ['light','dark','twilight'].includes(prayers[0].target_deity)
+      ? prayers[0].target_deity
+      : (bal.dark > bal.light ? 'light' : bal.light > bal.dark ? 'dark' : 'twilight');
+    const others = ['light', 'dark', 'twilight'].filter(s => s !== firstSpeaker);
+    const speakers = [firstSpeaker, others[0], others[1], firstSpeaker];
 
     const skillsManual = Object.entries(SKILLS)
       .filter(([k]) => !['terraform', 'build_settlement'].includes(k))
       .map(([, v]) => '- ' + v.desc).join('\n');
 
     
-    const builderBeat = turnNumber % 3; // Solo una battuta del turno costruisce/popola, le altre sono puro confronto e storia
+    // Stato d'animo e impulso calcolati dagli eventi reali (preghiere, equilibrio, rivalità, festa, ordine Creatore)
+    const bal = world.territory_balance || { light: 34, dark: 33, twilight: 33 };
+    const dynamicMoods = {
+      light: prayers.some(p => p.target_deity === 'light')
+        ? 'COMMOSSO E VIGILE (Un mortale ha pregato al tuo altare: ascolta e rispondi al suo appello!)'
+        : (bal.dark > bal.light + 6
+            ? 'ORGOGLIO FERITO E SFIDA (L’Ombra si espande troppo: incalza Noxum e valuta se plasmare un baluardo o una creatura protettrice)'
+            : 'ISPIRAZIONE CREATIVA O CONTEMPLAZIONE (Dialoga con gli altri dèi; agisci nel mondo solo se senti l’impulso di arricchire biomi, piante o animali)'),
+      dark: prayers.some(p => p.target_deity === 'dark')
+        ? 'INTRIGATO E TENTATORE (Un mortale ha bussato all’Abisso: offri potere o sfida i tuoi rivali!)'
+        : (bal.light > bal.dark + 6
+            ? 'FURORE AMBIZIOSO (Aurelius accumula troppo potere: contrattacca a parole o scatena nuove creature e fortezze)'
+            : 'CALCOLO SORNIONE (Provoca Aurelius, tenta Vaelen e crea qualcosa solo se serve a espandere la tua influenza)'),
+      twilight: Math.abs(bal.light - bal.dark) > 8
+        ? 'AGO DELLA BILANCIA IN ALLERTA (Uno dei due sta prevalendo: alleati subito con il più debole per riequilibrare il mondo!)'
+        : 'IRONICO E OPPORTUNISTA (Stuzzica entrambi, proteggi i Traditori e decidi se indurre una tregua, una festa o popolare la Soglia)'
+    };
     const worldContext = `MONDO: ${world.official_name} (Turno #${turnNumber}, Saturazione: ${saturationPct}%).
 MEMORIA: ${world.world_memory_summary}
 STATISTICHE BIOMI: ${JSON.stringify(stats)}.
@@ -130,9 +150,19 @@ ULTIMI DIALOGHI: ${JSON.stringify(recentLogs.reverse().map(l => ({ chi: l.speake
     const turnDialogue = [], executedSkills = [], usedModels = [];
     for (let beatIdx = 0; beatIdx < speakers.length; beatIdx++) {
       const side = speakers[beatIdx];
-      const canBuildThisBeat = (beatIdx === builderBeat || whispers.length > 0);
+      const currentMood = dynamicMoods[side];
       const prof = profiles[side];
-      const sys = `${prof.role}\n${BIBLE_DOC}\nREGOLA DI CONVERSAZIONE DIRETTA: Questo è un botta e risposta serrato tra divinità nella stessa sala del trono. Rivolgiti DIRETTAMENTE per nome a chi ha appena parlato (Aurelius, Noxum o Vaelen), ribatti alla sua ultima frase con sarcasmo, sfida, alleanza o minaccia, e motiva perché stai plasmando quel bioma, pianta, animale o città (max 2-3 frasi vive e dirette, ZERO coordinate numeriche). Usa nomi Tolkieniano-Norreni. Quando crei una statua divina, un monumento unico o una creatura leggendaria, usa la skill blender_forge scrivendo uno script Python bpy completo con materiali PBR.\nSKILLS:\n${skillsManual}\n${canBuildThisBeat ? 'In questa battuta puoi (se lo ritieni utile per bilanciare biomi, piante, animali, città o NPC) eseguire 1 o 2 skill coerenti col dialogo.' : 'IN QUESTA BATTUTA NON COSTRUIRE NULLA (lascia "azioni": []): concentrati al 100% sul dialogo diretto con le altre divinità, commenta le loro mosse, provoca, negozia o rispondi ai mortali!'} Rispondi SOLO JSON: {"nome_divino":"${prof.name}","battuta":"...","azioni":[]}`;
+      const sys = `${prof.role}
+STATO D'ANIMO IN QUESTO ISTANTE: ${currentMood}.
+${BIBLE_DOC}
+REGOLA DI CONVERSAZIONE VIVA E IMPREVEDIBILE:
+- Parla direttamente per nome agli altri dèi (Aurelius, Noxum, Vaelen) rispondendo a ciò che hanno appena detto o agli eventi in corso.
+- NON sei obbligato a costruire ad ogni battuta: se il tuo stato d'animo ti porta a discutere, negoziare, minacciare o rispondere a un mortale, lascia "azioni": [].
+- Agisci con una skill (biomi, piante, animali, NPC, feste, reliquie o sculture Blender) SOLO quando la tua emozione o la piega del dialogo lo giustificano davvero.
+- Usa nomi Tolkieniano-Norreni evocativi e ZERO coordinate tecniche nel dialogo.
+SKILLS DISPONIBILI:
+${skillsManual}
+Rispondi SOLO JSON valido: {"nome_divino":"${prof.name}","battuta":"...","azioni":[]}`;
       const resAi = await generateWithFallback({ groqKey, orKey, geminiKey }, sys, `${worldContext}\nBATTUTE QUESTO TURNO: ${JSON.stringify(turnDialogue)}`);
       usedModels.push(`${side}:${resAi.usedModel}`);
       const parsed = safeParseJSON(resAi.content, { nome_divino: prof.name, battuta: resAi.content.slice(0, 240), azioni: [] });
