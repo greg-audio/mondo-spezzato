@@ -362,20 +362,28 @@ let camAngle = 0, camPitch = 0.44, camDist = 10.5, isDragging = false, prevX = 0
 
 window.addEventListener('keydown', e => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) keys[e.key.toLowerCase()] = true; });
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-const startCamDrag = (cx, cy) => { isDragging = true; prevX = cx; prevY = cy; };
-const moveCamDrag = (cx, cy) => {
-  if (!isDragging) return;
-  camAngle -= (cx - prevX) * 0.008;
-  camPitch = Math.max(0.15, Math.min(1.15, camPitch + (cy - prevY) * 0.006));
-  prevX = cx; prevY = cy;
-};
-container.onmousedown = e => startCamDrag(e.clientX, e.clientY);
-window.onmouseup = () => { isDragging = false; };
-window.onmousemove = e => moveCamDrag(e.clientX, e.clientY);
-container.ontouchstart = e => { if (e.touches[0]) startCamDrag(e.touches[0].clientX, e.touches[0].clientY); };
-window.ontouchend = () => { isDragging = false; };
-window.ontouchmove = e => { if (e.touches[0]) moveCamDrag(e.touches[0].clientX, e.touches[0].clientY); };
-window.onwheel = e => { if (!e.target.closest('.modal')) camDist = Math.max(4, Math.min(38, camDist + e.deltaY * 0.012)); };
+let prevMouseX = null, prevMouseY = null;
+window.addEventListener('mousedown', e => {
+  if (e.target.closest('.panel, .modal, button, select, input, textarea, #joy-zone, #minimap')) return;
+  isDragging = true; prevMouseX = e.clientX; prevMouseY = e.clientY;
+}, true);
+window.addEventListener('mouseup', () => { isDragging = false; prevMouseX = null; prevMouseY = null; }, true);
+window.addEventListener('mousemove', e => {
+  if (e.target.closest('.modal, input, textarea, select')) return;
+  if (isDragging || e.buttons === 1 || e.buttons === 2) {
+    if (prevMouseX !== null) {
+      camAngle -= (e.clientX - prevMouseX) * 0.008;
+      camPitch = Math.max(0.15, Math.min(1.15, camPitch + (e.clientY - prevMouseY) * 0.006));
+    }
+    prevMouseX = e.clientX; prevMouseY = e.clientY;
+  } else {
+    prevMouseX = e.clientX; prevMouseY = e.clientY;
+  }
+}, true);
+window.addEventListener('wheel', e => {
+  if (e.target.closest('.modal')) return;
+  camDist = Math.max(4, Math.min(38, camDist + e.deltaY * 0.012));
+}, { passive: true, capture: true }); 
 window.addEventListener('touchend', () => isDragging = false);
 window.addEventListener('touchmove', e => { if (!isDragging) return; camAngle -= (e.touches[0].clientX - prevX) * 0.008; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006)); prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
 
@@ -416,6 +424,8 @@ function updateHUDWallet() {
 
 let lastSync = 0;
 function updateMovement() {
+  if (keys['q']) camAngle += 0.035;
+  if (keys['e']) camAngle -= 0.035;
   let forward = joyY, strafe = joyX;
   if (keys['w'] || keys['arrowup']) forward += 1;
   if (keys['s'] || keys['arrowdown']) forward -= 1;
