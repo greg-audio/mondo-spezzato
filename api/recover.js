@@ -10,7 +10,7 @@ async function sbFetch(url, key, endpoint, method = 'GET', body = null) {
 
 module.exports = async (req, res) => {
   const sbUrl = process.env.SUPABASE_URL;
-  const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const sbKey = process.env.SUPABASE_SERVICE_KEY;
   if (!sbUrl || !sbKey) return res.status(500).json({ error: 'Env mancanti' });
 
   const worlds = await sbFetch(sbUrl, sbKey, 'worlds?slug=eq.steampunk-1&limit=1');
