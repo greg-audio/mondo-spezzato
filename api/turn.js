@@ -127,7 +127,7 @@ ULTIMI DIALOGHI: ${JSON.stringify(recentLogs.reverse().map(l => ({ chi: l.speake
     const turnDialogue = [], executedSkills = [], usedModels = [];
     for (const side of speakers) {
       const prof = profiles[side];
-      const sys = `${prof.role}\n${BIBLE_DOC}\nParla in modo epico e teatrale (max 3 frasi, zero coordinate tecniche nel testo). Usa nomi Tolkieniano-Norreni.\nSKILLS:\n${skillsManual}\nRispondi SOLO JSON: {"nome_divino":"${prof.name}","battuta":"...","azioni":[{"skill":"nome_skill","params":{}}]}`;
+      const sys = `${prof.role}\n${BIBLE_DOC}\nParla in modo epico e teatrale (max 3 frasi, zero coordinate tecniche nel testo). Usa nomi Tolkieniano-Norreni. Quando crei una statua divina, un monumento unico o una creatura leggendaria, usa la skill blender_forge scrivendo uno script Python bpy completo con materiali PBR.\nSKILLS:\n${skillsManual}\nRispondi SOLO JSON: {"nome_divino":"${prof.name}","battuta":"...","azioni":[{"skill":"nome_skill","params":{}}]}`;
       const resAi = await generateWithFallback({ groqKey, orKey, geminiKey }, sys, `${worldContext}\nBATTUTE QUESTO TURNO: ${JSON.stringify(turnDialogue)}`);
       usedModels.push(`${side}:${resAi.usedModel}`);
       const parsed = safeParseJSON(resAi.content, { nome_divino: prof.name, battuta: resAi.content.slice(0, 240), azioni: [] });
