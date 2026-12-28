@@ -703,7 +703,7 @@ async function initGame() {
     const res = await supabaseClient.from('worlds').select('*').eq('slug', 'steampunk-1').single();
     if (res.error && sub) sub.innerText = '⚠️ DB Err: ' + res.error.message;
     world = res.data;
-  } catch (e) { if (sub) sub.innerText = '⚠️ Net Err: ' + e.message; } if (wErr || !world) { document.getElementById('deities-subtitle').innerText = '⚠️ Errore connessione DB: ' + (wErr?.message || 'Mondo non trovato'); return; }
+  } catch (e) { if (sub) sub.innerText = '⚠️ Net Err: ' + e.message; } if (!world) { return; }
   if (!world) return;
   currentWorld = world;
   document.getElementById('world-title').innerText = `⚙️ ${world.official_name} (Era ${world.current_era})`;
