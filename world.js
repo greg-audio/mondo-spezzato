@@ -362,11 +362,21 @@ let camAngle = 0, camPitch = 0.44, camDist = 10.5, isDragging = false, prevX = 0
 
 window.addEventListener('keydown', e => { if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) keys[e.key.toLowerCase()] = true; });
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-window.addEventListener('mousedown', e => { if (e.target.closest('.panel, .modal, button, select, input, textarea')) return; isDragging = true; prevX = e.clientX; prevY = e.clientY; });
-window.addEventListener('wheel', e => { if (e.target.closest('.modal')) return; camDist = Math.max(4, Math.min(35, camDist + e.deltaY * 0.01)); }, { passive: true });
-window.addEventListener('mouseup', () => isDragging = false);
-window.addEventListener('mousemove', e => { if (!isDragging) return; camAngle -= (e.clientX - prevX) * 0.007; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.clientY - prevY) * 0.005)); prevX = e.clientX; prevY = e.clientY; });
-renderer.domElement.addEventListener('touchstart', e => { isDragging = true; prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('.panel, .modal, button, select, input, textarea, #joy-zone, #minimap')) return;
+  isDragging = true; prevX = e.clientX; prevY = e.clientY;
+});
+document.addEventListener('pointerup', () => { isDragging = false; });
+document.addEventListener('pointermove', e => {
+  if (!isDragging) return;
+  camAngle -= (e.clientX - prevX) * 0.007;
+  camPitch = Math.max(0.15, Math.min(1.15, camPitch + (e.clientY - prevY) * 0.005));
+  prevX = e.clientX; prevY = e.clientY;
+});
+document.addEventListener('wheel', e => {
+  if (e.target.closest('.modal')) return;
+  camDist = Math.max(4, Math.min(35, camDist + e.deltaY * 0.01));
+}, { passive: true });
 window.addEventListener('touchend', () => isDragging = false);
 window.addEventListener('touchmove', e => { if (!isDragging) return; camAngle -= (e.touches[0].clientX - prevX) * 0.008; camPitch = Math.max(0.15, Math.min(1.1, camPitch + (e.touches[0].clientY - prevY) * 0.006)); prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; });
 
