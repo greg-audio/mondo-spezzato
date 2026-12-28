@@ -753,7 +753,12 @@ async function initGame() {
   sel.onchange = () => renderDynamicRaceControls(sel.value.split('|')[0]);
 
   supabaseClient.channel('world-v7')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'world_entities' }, p => { if (p.new.world_id === world.id) renderEntity3D(p.new); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'world_entities' }, p => {
+      if (p.new.world_id === world.id && !worldEntitiesList.some(e => e.id === p.new.id)) renderEntity3D(p.new);
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'divine_logs' }, p => {
+      if (p.new.world_id === world.id && document.getElementById('modal-comics')?.classList.contains('active')) openModal('modal-comics');
+    })
     .subscribe();
 }
 
@@ -779,64 +784,8 @@ window.addEventListener('resize', () => { camera.aspect = window.innerWidth / wi
 initGame(); animate();
 
 
-window.loginUser = async function() {
-  const box = document.getElementById("auth-status");
-  try {
-    const email = (document.getElementById("auth-email")?.value || "").trim();
-    const password = document.getElementById("auth-pass")?.value || "";
-    if (!email || password.length < 6) {
-      if (box) box.innerHTML = "⚠️ Inserisci email valida e password di almeno 6 caratteri.";
-      return;
-    }
-    if (box) box.innerHTML = "⏳ Accesso in corso...";
-    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-    if (error) {
-      if (box) box.innerHTML = "❌ Errore: " + error.message;
-      return;
-    }
-    if (box) box.innerHTML = "✅ Accesso riuscito! Ricarico...";
-    setTimeout(() => location.reload(), 500);
-  } catch (e) {
-    if (box) box.innerHTML = "❌ Eccezione JS: " + e.message;
-  }
-};
-
-window.registerUser = async function() {
-  const box = document.getElementById("auth-status");
-  try {
-    const email = (document.getElementById("auth-email")?.value || "").trim();
-    const password = document.getElementById("auth-pass")?.value || "";
-    if (!email || password.length < 6) {
-      if (box) box.innerHTML = "⚠️ Inserisci email valida e password di almeno 6 caratteri.";
-      return;
-    }
-    if (box) box.innerHTML = "⏳ Registrazione in corso...";
-    const { data, error } = await supabaseClient.auth.signUp({ email, password });
-    if (error) {
-      if (box) box.innerHTML = "❌ Errore: " + error.message;
-      return;
-    }
-    if (data?.user) {
-      await supabaseClient.from("profiles").upsert({ id: data.user.id, username: myUsername, copper_balance: 2500 });
-      if (data.session) {
-        if (box) box.innerHTML = "✅ Account creato! Entro nel mondo...";
-        setTimeout(() => location.reload(), 500);
-      } else {
-        if (box) box.innerHTML = "📩 Account creato! Conferma l email o esegui la query SQL di conferma, poi premi Accedi.";
-      }
-    }
-  } catch (e) {
-    if (box) box.innerHTML = "❌ Eccezione JS: " + e.message;
-  }
-};
-
-window.logoutUser = async function() {
-  await supabaseClient.auth.signOut();
-  location.reload();
-};
 
 
-// Esporta tutte le funzioni dei pulsanti HTML su window e verifica connessione Supabase
 window.openModal = openModal;
 window.closeModals = closeModals;
 window.saveAvatarDNA = saveAvatarDNA;
@@ -850,57 +799,30 @@ window.interactNearby = interactNearby;
 window.toggleP2P = toggleP2P;
 
 window.loginUser = async function() {
-  const box = document.getElementById("auth-status");
-  try {
-    const email = (document.getElementById("auth-email")?.value || "").trim();
-    const password = document.getElementById("auth-pass")?.value || "";
-    if (!email || password.length < 6) {
-      if (box) box.innerHTML = "⚠️ Inserisci email valida e password di almeno 6 caratteri.";
-      return;
-    }
-    if (box) box.innerHTML = "⏳ Accesso a Supabase in corso...";
-    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
-    if (error) {
-      if (box) box.innerHTML = "❌ Errore Supabase: " + error.message;
-      return;
-    }
-    if (box) box.innerHTML = "✅ Connesso! Ricarico il personaggio...";
-    setTimeout(() => location.reload(), 500);
-  } catch (e) {
-    if (box) box.innerHTML = "❌ Errore JS: " + e.message;
-  }
+  const box = document.getElementById('auth-status');
+  const email = (document.getElementById('auth-email')?.value || '').trim();
+  const password = document.getElementById('auth-pass')?.value || '';
+  if (!email || password.length < 6) { if (box) box.innerHTML = '⚠️ Inserisci email valida e password di almeno 6 caratteri.'; return; }
+  if (box) box.innerHTML = '⏳ Accesso a Supabase in corso...';
+  const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  if (error) { if (box) box.innerHTML = '❌ ' + error.message; return; }
+  if (box) box.innerHTML = '✅ Connesso! Ricarico...';
+  setTimeout(() => location.reload(), 500);
 };
 
 window.registerUser = async function() {
-  const box = document.getElementById("auth-status");
-  try {
-    const email = (document.getElementById("auth-email")?.value || "").trim();
-    const password = document.getElementById("auth-pass")?.value || "";
-    if (!email || password.length < 6) {
-      if (box) box.innerHTML = "⚠️ Inserisci email valida e password di almeno 6 caratteri.";
-      return;
-    }
-    if (box) box.innerHTML = "⏳ Registrazione su Supabase in corso...";
-    const { data, error } = await supabaseClient.auth.signUp({ email, password });
-    if (error) {
-      if (box) box.innerHTML = "❌ Errore Supabase: " + error.message;
-      return;
-    }
-    if (data?.user) {
-      await supabaseClient.from("profiles").upsert({ id: data.user.id, username: myUsername, copper_balance: 2500 });
-      if (data.session) {
-        if (box) box.innerHTML = "✅ Account creato e salvato! Entro nel mondo...";
-        setTimeout(() => location.reload(), 500);
-      } else {
-        if (box) box.innerHTML = "📩 Utente registrato! Conferma l email su Supabase SQL Editor e poi premi Accedi.";
-      }
-    }
-  } catch (e) {
-    if (box) box.innerHTML = "❌ Errore JS: " + e.message;
+  const box = document.getElementById('auth-status');
+  const email = (document.getElementById('auth-email')?.value || '').trim();
+  const password = document.getElementById('auth-pass')?.value || '';
+  if (!email || password.length < 6) { if (box) box.innerHTML = '⚠️ Inserisci email valida e password di almeno 6 caratteri.'; return; }
+  if (box) box.innerHTML = '⏳ Registrazione su Supabase in corso...';
+  const { data, error } = await supabaseClient.auth.signUp({ email, password });
+  if (error) { if (box) box.innerHTML = '❌ ' + error.message; return; }
+  if (data?.user) {
+    await supabaseClient.from('profiles').upsert({ id: data.user.id, username: myUsername, copper_balance: 2500 });
+    if (data.session) { setTimeout(() => location.reload(), 500); }
+    else if (box) box.innerHTML = '📩 Account creato! Conferma l email su Supabase SQL Editor e poi premi Accedi.';
   }
 };
 
-window.logoutUser = async function() {
-  await supabaseClient.auth.signOut();
-  location.reload();
-};
+window.logoutUser = async function() { await supabaseClient.auth.signOut(); location.reload(); };
