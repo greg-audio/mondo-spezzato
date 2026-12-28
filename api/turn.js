@@ -95,14 +95,33 @@ module.exports = async (req, res) => {
     const guardState = await GUARD.evaluate({ sb: (p,m,b) => sbFetch(sbUrl,sbKey,p,m,b), wid: world.id, entities, prayers, balance: world.territory_balance });
 
     const stats = {
-      citta: entities.filter(e => e.entity_type.includes('citta')).length,
-      geografia: entities.filter(e => e.entity_type.startsWith('geografia_')).length,
-      npc: entities.filter(e => e.entity_type.startsWith('npc_')).length,
-      fauna_flora: entities.filter(e => e.entity_type === 'fauna' || e.entity_type === 'flora').length,
-      razze: primitives.filter(p => p.category === 'razza_giocabile').length,
-      oggetti: items.length
+      citta: { attuali: entities.filter(e => e.entity_type.includes('citta') || e.entity_type === 'insediamento').length, max: 8 },
+      montagne: { attuali: entities.filter(e => e.entity_type === 'geografia_montagna').length, max: 12 },
+      laghi_mari: { attuali: entities.filter(e => e.entity_type === 'geografia_lago' || e.entity_type === 'geografia_mare').length, max: 8 },
+      foreste: { attuali: entities.filter(e => e.entity_type === 'geografia_foresta').length, max: 10 },
+      animali: { attuali: entities.filter(e => e.entity_type === 'fauna').length, max: 20 },
+      piante: { attuali: entities.filter(e => e.entity_type === 'flora').length, max: 20 },
+      npc: { attuali: entities.filter(e => e.entity_type.startsWith('npc_')).length, max: 250 },
+      razze: { attuali: primitives.filter(p => p.category === 'razza_giocabile').length, max: 10 },
+      oggetti: { attuali: items.length, max: 24 }
     };
-    const saturationPct = Math.min(100, Math.round(((stats.citta * 8) + (stats.geografia * 6) + (stats.npc * 2) + (stats.fauna_flora * 4) + (stats.razze * 8) + (stats.oggetti * 5)) / 2));
+
+    const ratios = Object.values(stats).map(s => Math.min(1, s.attuali / s.max));
+    const saturationPct = Math.round((ratios.reduce((a, b) => a + b, 0) / ratios.length) * 100);
+
+    // Determina quali skill sono SATURATE (bloccate fisicamente) e quali invece sono ancora scarse
+    const saturatedSkills = new Set();
+    if (stats.citta.attuali >= stats.citta.max) saturatedSkills.add('master_builder');
+    if (stats.montagne.attuali >= stats.montagne.max && stats.laghi_mari.attuali >= stats.laghi_mari.max && stats.foreste.attuali >= stats.foreste.max) saturatedSkills.add('shape_geography');
+    if (stats.animali.attuali >= stats.animali.max && stats.piante.attuali >= stats.piante.max) saturatedSkills.add('ecosystem');
+    if (stats.razze.attuali >= stats.razze.max) saturatedSkills.add('create_race_or_npc');
+    if (stats.npc.attuali >= stats.npc.max) saturatedSkills.add('populate_zone');
+    if (stats.oggetti.attuali >= stats.oggetti.max) saturatedSkills.add('forge_item');
+
+    const neededList = Object.entries(stats)
+      .filter(([, v]) => v.attuali < v.max)
+      .map(([k, v]) => `${k}: ${v.attuali}/${v.max}`)
+      .join(', ');
     const firstSpeaker = prayers[0]?.target_deity && ['light','dark','twilight'].includes(prayers[0].target_deity)
       ? prayers[0].target_deity
       : (bal.dark > bal.light ? 'light' : bal.light > bal.dark ? 'dark' : 'twilight');
@@ -110,7 +129,7 @@ module.exports = async (req, res) => {
     const speakers = [firstSpeaker, others[0], others[1], firstSpeaker];
 
     const skillsManual = Object.entries(SKILLS)
-      .filter(([k]) => !['terraform', 'build_settlement'].includes(k))
+      .filter(([k]) => !['terraform', 'build_settlement'].includes(k) && !saturatedSkills.has(k))
       .map(([, v]) => '- ' + v.desc).join('\n');
 
     
@@ -133,7 +152,7 @@ module.exports = async (req, res) => {
     };
     const worldContext = `MONDO: ${world.official_name} (Turno #${turnNumber}, Saturazione: ${saturationPct}%).
 MEMORIA: ${world.world_memory_summary}
-STATISTICHE BIOMI: ${JSON.stringify(stats)}.
+CENSIMENTO & QUOTE (Solo queste categorie possono ancora crescere; tutte le altre sono sature e vietate): ${neededList || 'TUTTO COMPLETO — Modalità Storia Viva e Dialoghi'}.
 GUARDRAIL UTENTI: ${guardState.directive}.
 
 RIVALITÀ: ${JSON.stringify(rivalries)}.
@@ -172,7 +191,7 @@ Rispondi SOLO JSON valido: {"nome_divino":"${prof.name}","battuta":"...","azioni
 
       if (Array.isArray(parsed.azioni)) {
         for (const act of parsed.azioni.slice(0, 3)) {
-          if (act?.skill && SKILLS[act.skill] && !(guardState.blockedSkillsBySide[side] || []).includes(act.skill)) {
+          if (act?.skill && SKILLS[act.skill] && !saturatedSkills.has(act.skill) && !(guardState.blockedSkillsBySide[side] || []).includes(act.skill)) {
             try {
               await SKILLS[act.skill].run({ sb: (p,m,b) => sbFetch(sbUrl,sbKey,p,m,b), wid: world.id, side, turn: turnNumber }, act.params || {});
               executedSkills.push({ side, skill: act.skill, name: act.params?.nome || act.params?.name || 'ok' });
