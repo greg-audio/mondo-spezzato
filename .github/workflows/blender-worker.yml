@@ -1,0 +1,22 @@
+name: Blender 3D Cloud Worker
+
+on:
+  repository_dispatch:
+    types: [blender_forge]
+  workflow_dispatch:
+
+jobs:
+  build-glb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender Headless
+        run: sudo apt-get update && sudo apt-get install -y blender
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run Blender Worker
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node blender_worker.js
