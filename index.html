@@ -53,7 +53,7 @@
       <button onclick="openModal('modal-avatar')">🎭 Avatar</button>
       <button onclick="openModal('modal-gear')">🛡️ Armature</button>
       <button onclick="openModal('modal-map')">🗺️ Mappa</button>
-      <button onclick="openModal('modal-comics')">💬 Fumetti</button>
+      <button onclick="openModal('modal-comics'); window.resetComicsBadge && window.resetComicsBadge();">💬 Fumetti <span id="comics-badge" style="display:none;background:#ff3333;color:#fff;border-radius:9px;padding:0 6px;font-size:10px;margin-left:4px;">0</span></button>
       <button onclick="openModal('modal-pray')">🙏 Prega</button>
       <button onclick="openModal('modal-laws')">⚡ Leggi</button>
       <button onclick="openModal('modal-book')">📖 Libro</button>

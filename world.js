@@ -577,6 +577,7 @@ async function initAuthAndProfile() {
       myDNA = av.visual_dna; myEquipped = av.equipped_items || {};
       scene.remove(myAvatarMesh);
       animatedEntities = animatedEntities.filter(a => {
+        if (a.customTick) return true;
         let node = a.mesh;
         while (node && node !== scene) node = node.parent;
         return node === scene;
@@ -646,6 +647,7 @@ async function saveAvatarDNA() {
   const oldPos = myAvatarMesh.position.clone();
   scene.remove(myAvatarMesh);
   animatedEntities = animatedEntities.filter(a => {
+    if (a.customTick) return true;
     let node = a.mesh;
     while (node && node !== scene) node = node.parent;
     return node === scene;

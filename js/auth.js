@@ -22,6 +22,7 @@ export async function initAuthAndProfile() {
       state.myEquipped = av.equipped_items || {};
       scene.remove(state.myAvatarMesh);
       state.animatedEntities = state.animatedEntities.filter(a => {
+        if (a.customTick) return true;
         let node = a.mesh;
         while (node && node !== scene) node = node.parent;
         return node === scene;

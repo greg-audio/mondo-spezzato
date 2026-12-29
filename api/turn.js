@@ -21,9 +21,13 @@ async function sbFetch(url, key, endpoint, method = 'GET', body = null) {
 function safeParseJSON(raw, fallback) {
   try {
     const clean = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
-    const s = clean.indexOf('{'), e = clean.lastIndexOf('}');
-    if (s !== -1 && e !== -1) return JSON.parse(clean.slice(s, e + 1));
-  } catch (err) {}
+    return JSON.parse(clean);
+  } catch (err) {
+    try {
+      const s = clean.indexOf('{'), e = clean.lastIndexOf('}');
+      if (s !== -1 && e !== -1 && e > s) return JSON.parse(clean.slice(s, e + 1));
+    } catch (err2) {}
+  }
   return fallback;
 }
 
@@ -78,6 +82,7 @@ module.exports = async (req, res) => {
   const orKey = process.env.OPENROUTER_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!sbKey) return res.status(500).json({ error: 'SUPABASE_SERVICE_KEY mancante' });
+  if (!groqKey && !orKey && !geminiKey) return res.status(500).json({ error: 'Nessun provider AI configurato: imposta GROQ_API_KEY, OPENROUTER_API_KEY o GEMINI_API_KEY' });
 
   try {
     const worlds = await sbFetch(sbUrl, sbKey, 'worlds?slug=eq.steampunk-1&limit=1');

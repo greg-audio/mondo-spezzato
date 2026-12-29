@@ -6,6 +6,9 @@ import { buildArchitecturalEntity } from './architecture.js';
 import { buildGeographicEntity } from './geography.js';
 import { buildBlueprintEntity, runProceduralSandbox } from './blueprint-builder.js';
 
+// Traccia i root 3D delle entità renderizzate per poterli rimuovere alla purga
+const entityRoots = new Map();
+
 export function renderEntity3D(ent) {
   if (!ent) return;
   state.worldEntitiesList.push(ent);
@@ -18,6 +21,7 @@ export function renderEntity3D(ent) {
     const npc = buildAvatarMesh({ color: col, ...vp }, {}, ent.name);
     npc.position.set(px, 0, pz);
     scene.add(npc);
+    entityRoots.set(ent.id, npc);
     state.animatedEntities.push({ mesh: npc, patrolOriginX: px, patrolOriginZ: pz, phase: Math.random() * 6 });
     state.interactiveEntities.push({ ent, mesh: npc });
     return;
@@ -40,22 +44,34 @@ export function renderEntity3D(ent) {
     g.add(m, lbl);
     g.position.set(px, 0, pz);
     scene.add(g);
+    entityRoots.set(ent.id, g);
     state.interactiveEntities.push({ ent, mesh: g });
     return;
   }
 
   if (vp.glb_url && THREE.GLTFLoader) {
+    const placeholder = new THREE.Group();
+    const sph = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 16), makePBRMaterial('cristallo_crepuscolo', col));
+    sph.position.y = 1.2;
+    const lbl = makeLabel(ent.name, col);
+    lbl.position.y = 3.2; lbl.scale.set(3.2,0.6,1);
+    placeholder.add(sph, lbl);
+    placeholder.position.set(px, 0, pz);
+    scene.add(placeholder);
+    entityRoots.set(ent.id, placeholder);
     const loader = new THREE.GLTFLoader();
     loader.load(vp.glb_url, gltf => {
+      scene.remove(placeholder);
       const m = gltf.scene;
       const sc = Number(vp.scala) || 1.5;
       m.scale.set(sc, sc, sc);
       m.position.set(px, 0, pz);
-      const lbl = makeLabel(ent.name, col);
-      lbl.position.y = 8;
-      m.add(lbl);
+      const l2 = makeLabel(ent.name, col);
+      l2.position.y = 8;
+      m.add(l2);
       scene.add(m);
-    });
+      entityRoots.set(ent.id, m);
+    }, undefined, () => {});
     return;
   }
 
@@ -77,9 +93,20 @@ export function startRealtimeSync(worldId, onNewLogCallback) {
     if (!state.currentWorld) return;
     const { data: ents } = await supabaseClient.from('world_entities').select('*').eq('world_id', state.currentWorld.id);
     if (ents) {
+      const dbIds = new Set(ents.map(e => e.id));
       ents.forEach(e => {
         if (!state.worldEntitiesList.some(old => old.id === e.id)) renderEntity3D(e);
       });
+      // Purga entità non più presenti nel DB
+      state.worldEntitiesList.forEach(old => {
+        if (!dbIds.has(old.id)) {
+          const root = entityRoots.get(old.id);
+          if (root) scene.remove(root);
+          entityRoots.delete(old.id);
+        }
+      });
+      state.worldEntitiesList = state.worldEntitiesList.filter(old => dbIds.has(old.id));
+      state.interactiveEntities = state.interactiveEntities.filter(ie => dbIds.has(ie.ent.id));
     }
     if (onNewLogCallback) onNewLogCallback();
   }, 20000);

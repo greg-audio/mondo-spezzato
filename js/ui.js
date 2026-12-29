@@ -63,6 +63,7 @@ export async function saveAvatarDNA() {
   const oldPos = state.myAvatarMesh.position.clone();
   scene.remove(state.myAvatarMesh);
   state.animatedEntities = state.animatedEntities.filter(a => {
+    if (a.customTick) return true;
     let node = a.mesh;
     while (node && node !== scene) node = node.parent;
     return node === scene;
@@ -95,6 +96,7 @@ export function equipItem(itemId) {
   const oldPos = state.myAvatarMesh.position.clone();
   scene.remove(state.myAvatarMesh);
   state.animatedEntities = state.animatedEntities.filter(a => {
+    if (a.customTick) return true;
     let node = a.mesh;
     while (node && node !== scene) node = node.parent;
     return node === scene;
@@ -279,3 +281,5 @@ export async function triggerImmediateTurn(forceChapter) {
   alert('Turno #' + j.turnNumber + ' completato! Skill eseguite: ' + (j.executedSkills?.length || 0));
   location.reload();
 }
+
+window.resetComicsBadge = () => { const b=document.getElementById("comics-badge"); if(b){ b.textContent="0"; b.style.display="none"; } };

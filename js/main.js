@@ -74,6 +74,9 @@ async function initGame() {
   startRealtimeSync(world.id, () => {
     if (document.getElementById('modal-comics')?.classList.contains('active')) {
       openModal('modal-comics');
+    } else {
+      const b = document.getElementById('comics-badge');
+      if (b) { const n = (parseInt(b.textContent||'0',10)||0)+1; b.textContent = n; b.style.display='inline'; }
     }
   });
 }
