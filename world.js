@@ -29,7 +29,6 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 if (window.HQGraphics) HQGraphics.initToneMapping(renderer);
 renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; renderer.domElement.style.display = 'block'; container.appendChild(renderer.domElement);
 camera.position.set(0, 5.5, 74);
-camera.position.set(0, 5.5, 74);
 const orbitCtrl = THREE.OrbitControls ? new THREE.OrbitControls(camera, renderer.domElement) : null;
 if (orbitCtrl) { orbitCtrl.enableDamping = true; orbitCtrl.dampingFactor = 0.08; orbitCtrl.maxPolarAngle = Math.PI * 0.48; orbitCtrl.minDistance = 4; orbitCtrl.maxDistance = 45; }
 
@@ -221,7 +220,7 @@ function buildArchitecturalEntity(ent) {
   const forma = vp.forma || (vp.stile === 'romano' ? 'tempio_romano' : 'cattedrale_gotica');
   const g = new THREE.Group();
 
-  if (ent.name.includes('Altare') || ent.name.includes('Santuario') || ent.entity_type === 'citta_centro') {
+  if (ent.name?.includes('Altare') || ent.name?.includes('Santuario') || ent.entity_type === 'citta_centro') {
     const deityStat = buildAvatarMesh({
       silhouette: ent.created_by === 'dark' ? 'demoniaca' : 'umana',
       isArtifact: true, color: col, extra: ent.created_by === 'light' ? 'ali_meccaniche' : 'corna_ricurve'
@@ -502,6 +501,8 @@ async function interactNearby() {
     }
     updateHUDWallet();
     if (authUser) await supabaseClient.from('profiles').update({ copper_balance: myProfile.copper_balance }).eq('id', myPlayerId);
+    scene.remove(near.mesh);
+    interactiveEntities.splice(interactiveEntities.indexOf(near), 1);
   } else {
     alert(`💬 ${e.name} (${e.metadata?.razza || 'Popolo'}):\n"${e.metadata?.dialogo || 'Benvenuto nella nostra terra, viandante.'}"`);
   }
@@ -551,7 +552,11 @@ function drawFullWorldMap() {
   ctx.fillStyle = '#00ff88'; ctx.beginPath(); ctx.arc(mx, my, 5.5, 0, Math.PI * 2); ctx.fill();
   canvas.onclick = ev => {
     const r = canvas.getBoundingClientRect();
-    teleportTo(Math.round(((ev.clientX - r.left) / r.width) * 20000 - 10000), Math.round(((ev.clientY - r.top) / r.height) * 20000 - 10000));
+    const sx = canvas.width / r.width;
+    const sy = canvas.height / r.height;
+    const cx = (ev.clientX - r.left) * sx;
+    const cy = (ev.clientY - r.top) * sy;
+    teleportTo(Math.round((cx / canvas.width) * 20000 - 10000), Math.round((cy / canvas.height) * 20000 - 10000));
     closeModals();
   };
 }
@@ -571,6 +576,11 @@ async function initAuthAndProfile() {
     if (av?.visual_dna) {
       myDNA = av.visual_dna; myEquipped = av.equipped_items || {};
       scene.remove(myAvatarMesh);
+      animatedEntities = animatedEntities.filter(a => {
+        let node = a.mesh;
+        while (node && node !== scene) node = node.parent;
+        return node === scene;
+      });
       myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
       myAvatarMesh.position.set(av.pos_x || 0, 0, av.pos_z || 65);
       scene.add(myAvatarMesh);
@@ -635,6 +645,11 @@ async function saveAvatarDNA() {
   localStorage.setItem('ms_dna', JSON.stringify(myDNA));
   const oldPos = myAvatarMesh.position.clone();
   scene.remove(myAvatarMesh);
+  animatedEntities = animatedEntities.filter(a => {
+    let node = a.mesh;
+    while (node && node !== scene) node = node.parent;
+    return node === scene;
+  });
   myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
   myAvatarMesh.position.copy(oldPos);
   scene.add(myAvatarMesh);
@@ -653,6 +668,11 @@ function equipItem(itemId) {
   localStorage.setItem('ms_equipped', JSON.stringify(myEquipped));
   const oldPos = myAvatarMesh.position.clone();
   scene.remove(myAvatarMesh);
+  animatedEntities = animatedEntities.filter(a => {
+    let node = a.mesh;
+    while (node && node !== scene) node = node.parent;
+    return node === scene;
+  });
   myAvatarMesh = buildAvatarMesh(myDNA, myEquipped, myUsername);
   myAvatarMesh.position.copy(oldPos);
   scene.add(myAvatarMesh);

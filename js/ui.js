@@ -62,6 +62,11 @@ export async function saveAvatarDNA() {
 
   const oldPos = state.myAvatarMesh.position.clone();
   scene.remove(state.myAvatarMesh);
+  state.animatedEntities = state.animatedEntities.filter(a => {
+    let node = a.mesh;
+    while (node && node !== scene) node = node.parent;
+    return node === scene;
+  });
   state.myAvatarMesh = buildAvatarMesh(state.myDNA, state.myEquipped, state.myUsername);
   state.myAvatarMesh.position.copy(oldPos);
   scene.add(state.myAvatarMesh);
@@ -89,6 +94,11 @@ export function equipItem(itemId) {
 
   const oldPos = state.myAvatarMesh.position.clone();
   scene.remove(state.myAvatarMesh);
+  state.animatedEntities = state.animatedEntities.filter(a => {
+    let node = a.mesh;
+    while (node && node !== scene) node = node.parent;
+    return node === scene;
+  });
   state.myAvatarMesh = buildAvatarMesh(state.myDNA, state.myEquipped, state.myUsername);
   state.myAvatarMesh.position.copy(oldPos);
   scene.add(state.myAvatarMesh);
@@ -153,9 +163,13 @@ export function drawFullWorldMap() {
 
   canvas.onclick = ev => {
     const r = canvas.getBoundingClientRect();
+    const sx = canvas.width / r.width;
+    const sy = canvas.height / r.height;
+    const cx = (ev.clientX - r.left) * sx;
+    const cy = (ev.clientY - r.top) * sy;
     teleportTo(
-      Math.round(((ev.clientX - r.left) / r.width) * 20000 - 10000),
-      Math.round(((ev.clientY - r.top) / r.height) * 20000 - 10000)
+      Math.round((cx / canvas.width) * 20000 - 10000),
+      Math.round((cy / canvas.height) * 20000 - 10000)
     );
     closeModals();
   };

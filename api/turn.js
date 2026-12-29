@@ -14,6 +14,7 @@ async function sbFetch(url, key, endpoint, method = 'GET', body = null) {
     body: body ? JSON.stringify(body) : undefined
   });
   const text = await res.text();
+  if (!res.ok) throw new Error(`Supabase ${method} ${endpoint} failed: ${res.status} ${text}`);
   return text ? JSON.parse(text) : null;
 }
 
@@ -176,7 +177,7 @@ STATO D'ANIMO IN QUESTO ISTANTE: ${currentMood}.
 ${BIBLE_DOC}
 REGOLA DI CONVERSAZIONE VIVA E IMPREVEDIBILE:
 - Parla direttamente per nome agli altri dèi (Aurelius, Noxum, Vaelen) rispondendo a ciò che hanno appena detto o agli eventi in corso.
-- NON sei obbligato a costruire ad ogni battuta: se il tuo stato d'animo ti porta a discutere, negoziare, minacciare o rispondere a un mortale, lascia "azioni": [].
+- NON sei obbligato a costruire ad ogni battuta: se il tuo stato d'animo ti porta a discutere, negoziare, minacciare o rispondere a un mortale, lascia "azioni": [] (SE force_all è attivo, DEVI includere almeno 1 azione tra master_builder, create_race_or_npc, shape_geography o forge_item!).
 - Agisci con una skill (biomi, piante, animali, NPC, feste, reliquie o sculture Blender) SOLO quando la tua emozione o la piega del dialogo lo giustificano davvero.
 - Usa nomi Tolkieniano-Norreni evocativi e ZERO coordinate tecniche nel dialogo.
 SKILLS DISPONIBILI:
@@ -195,7 +196,7 @@ Rispondi SOLO JSON valido: {"nome_divino":"${prof.name}","battuta":"...","azioni
             try {
               await SKILLS[act.skill].run({ sb: (p,m,b) => sbFetch(sbUrl,sbKey,p,m,b), wid: world.id, side, turn: turnNumber }, act.params || {});
               executedSkills.push({ side, skill: act.skill, name: act.params?.nome || act.params?.name || 'ok' });
-            } catch (e) {}
+            } catch (e) { executedSkills.push({ side, skill: act.skill, error: e.message }); }
           }
         }
       }
