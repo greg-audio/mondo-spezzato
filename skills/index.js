@@ -4,6 +4,8 @@ module.exports = {
   create_race_or_npc: require('./create_race_or_npc'),
   populate_zone: require('./populate_zone'),
   forge_item: require('./forge_item'),
+  create_activity: require('./create_activity'),
+  move_patrol: require('./move_patrol'),
   blender_forge: require('./blender_forge'),
   ecosystem: require('./ecosystem'),
   magic_laws: require('./magic_laws'),

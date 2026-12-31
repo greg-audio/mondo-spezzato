@@ -3,6 +3,7 @@ import { scene, getCelestialCycle } from './scene.js';
 import { buildAvatarMesh } from './avatars.js';
 import { teleportTo } from './controls.js';
 import { DEFAULT_RACE_VARIANTS } from '../data/races.js';
+import { ACTIVITY_TYPES, performActivity, recordPlayerActivity } from './activities.js';
 
 export function updateHUDWallet() {
   const tot = Number(state.myProfile.copper_balance) || 0;
@@ -107,17 +108,110 @@ export function equipItem(itemId) {
   openModal('modal-gear');
 }
 
+export async function forgePlayerItem() {
+  if (!state.currentWorld?.id) {
+    alert('Mondo non ancora caricato: riprova tra poco.');
+    return;
+  }
+  const payload = {
+    world_id: state.currentWorld?.id,
+    slot: document.getElementById('forge-slot')?.value || 'corazza',
+    category: document.getElementById('forge-category')?.value || 'armatura',
+    style: document.getElementById('forge-style')?.value || 'gotica',
+    material: document.getElementById('forge-material')?.value || 'marmo_acciaio',
+    name: document.getElementById('forge-name')?.value.trim() || 'Forgiato del Viaggiatore',
+    description: document.getElementById('forge-desc')?.value.trim() || 'Forgiato con mani e materia prima.',
+    color: document.getElementById('forge-color')?.value || '#ffd700',
+    bonus_hp: Number(document.getElementById('forge-bonus-hp')?.value || 0),
+    bonus_mana: Number(document.getElementById('forge-bonus-mana')?.value || 0),
+    bonus_forza: Number(document.getElementById('forge-bonus-forza')?.value || 0),
+    price_copper: Number(document.getElementById('forge-price')?.value || 800),
+    asimmetria: Boolean(document.getElementById('forge-asym')?.checked)
+  };
+  try {
+    const r = await fetch('/api/forge-item', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'Forgia fallita');
+    alert(`🛡️ ${j.name} aggiunto all'Armadietto!`);
+    openModal('modal-gear');
+  } catch (e) {
+    alert('Forgia non riuscita: ' + e.message);
+  }
+}
+
+const minimapEl = document.getElementById('minimap');
+const gpsEl = document.getElementById('gps-coords');
+const biomeEl = document.getElementById('biome-label');
+let lastGpsText = '';
+let lastBiomeText = '';
+let lastMinimapDraw = 0;
+const MINIMAP_INTERVAL = 100; // ~10 fps
+
+export function openActivityModal() {
+  const modal = document.getElementById('modal-activity');
+  if (!modal) return;
+  closeModals();
+  modal.classList.add('active');
+  const avatar = state.myAvatarMesh;
+  const list = document.getElementById('activity-list');
+  if (!avatar || !list) return;
+  const nearby = state.interactiveEntities.filter(ie => {
+    const e = ie.ent;
+    const isActivity = e.visual_params?.is_activity || e.entity_type === 'attività' || String(e.entity_type || '').startsWith('attività_');
+    if (!isActivity) return false;
+    return Math.hypot((Number(e.pos_x) || 0) - avatar.position.x, (Number(e.pos_z) || 0) - avatar.position.z) < 24;
+  });
+  state._nearbyActivities = nearby;
+  if (!nearby.length) {
+    list.innerHTML = '<div class="card-item">Nessuna attività a meno di 24 metri. Avvicinati a una struttura dell’aria o del suolo.</div>';
+    return;
+  }
+  list.innerHTML = nearby.map((ie, i) => {
+    const e = ie.ent;
+    const vp = e.visual_params || {};
+    const type = vp.activity_type || 'duello_arena';
+    const def = ACTIVITY_TYPES[type] || ACTIVITY_TYPES.duello_arena;
+    return `<div class="card-item"><b>${def.nome}</b> <span class="sub-text">(${e.name || type})</span><br>${def.descrizione}<br><button onclick="participateActivity(${i})">🎯 Partecipa</button></div>`;
+  }).join('');
+}
+
+export function participateActivity(index) {
+  const ent = (state._nearbyActivities || [])[index]?.ent;
+  if (!ent) return;
+  const res = performActivity(ent, 'coraggioso');
+  state.myProfile.copper_balance = (Number(state.myProfile.copper_balance) || 0) + res.reward;
+  updateHUDWallet();
+  recordPlayerActivity({
+    worldId: state.currentWorld?.id,
+    playerId: state.myPlayerId,
+    activityId: ent.id,
+    result: res.result,
+    reward: res.reward,
+    username: state.myUsername
+  }).catch(() => {});
+  alert(res.result);
+  openActivityModal();
+}
+
 export function drawMinimap() {
-  const mm = document.getElementById('minimap');
-  if (!mm || !state.myAvatarMesh) return;
-  const ctx = mm.getContext('2d');
+  const now = Date.now();
+  if (now - lastMinimapDraw < MINIMAP_INTERVAL) return;
+  lastMinimapDraw = now;
+  if (!minimapEl || !state.myAvatarMesh) return;
+  const ctx = minimapEl.getContext('2d');
   ctx.clearRect(0, 0, 110, 110);
   const scale = 0.0065, cx = 55, cy = 55;
   const x = state.myAvatarMesh.position.x;
   const z = state.myAvatarMesh.position.z;
 
-  document.getElementById('gps-coords').innerText = `X: ${Math.round(x)} | Z: ${Math.round(z)}`;
-  document.getElementById('biome-label').innerText = z < -1500 ? '(Regno Luce)' : z > 1500 ? '(Impero Ombra)' : '(Crepuscolo)';
+  const gpsText = `X: ${Math.round(x)} | Z: ${Math.round(z)}`;
+  if (gpsText !== lastGpsText) { lastGpsText = gpsText; gpsEl.textContent = gpsText; }
+  const biomeText = z < -1500 ? '(Regno Luce)' : z > 1500 ? '(Impero Ombra)' : '(Crepuscolo)';
+  if (biomeText !== lastBiomeText) { lastBiomeText = biomeText; biomeEl.textContent = biomeText; }
   ctx.fillStyle = '#1b6ca8';
   ctx.fillRect(0, cy + (0 - z) * scale - 2, 110, 4);
 
@@ -202,13 +296,14 @@ export async function openModal(id) {
       <div class="card-item"><b>${state.myUsername}</b> — Razza: <b>${state.myDNA.race}</b> (${state.myProfile.role === 'demigod_creator' ? '👑 Semidio Creatore' : 'Avventuriero'})<br>
       ❤️ HP Max: <b>${100 + (rMeta.bonus_hp || 0) + gb.hp}</b> | 💧 Mana Max: <b>${100 + (rMeta.bonus_mana || 0) + gb.mana}</b> | ⚔️ Forza Base: <b>${10 + gb.forza}</b><br>
       🐾 Pet: <b>${state.myPet ? state.myPet.name : 'Nessuno'}</b></div>
+      <div class="card-item"><b>Tratti di Razza:</b> ✨ ${rMeta.abilita_passiva || 'Nessuna abilità passiva speciale'} | ⚠️ ${rMeta.debolezza || 'Nessuna debolezza nota'}</div>
       <div class="card-item card-twi"><b>${cyc.phase}</b> — Regole di Forza Attive: <b>${cyc.bonusText}</b></div>`;
     return;
   }
   if (!state.currentWorld) return;
 
   if (id === 'modal-gear') {
-    const slots = ['elmo', 'corazza', 'spallacci', 'guanti', 'schinieri', 'mantello'];
+    const slots = ['elmo', 'corazza', 'spallacci', 'guanti', 'schinieri', 'mantello', 'vestito'];
     document.getElementById('equipped-summary').innerHTML = '<b>Equipaggiamento Indossato:</b><br>' + slots.map(s => `${s.toUpperCase()}: <b>${state.myEquipped[s]?.name || 'Vuoto'}</b>`).join(' | ');
     const { data } = await supabaseClient.from('world_items').select('*').eq('world_id', state.currentWorld.id).order('created_at', { ascending: false });
     state.worldItemsCatalog = data || [];
@@ -230,9 +325,13 @@ export async function openModal(id) {
   if (id === 'modal-laws') {
     const { data } = await supabaseClient.from('divine_primitives').select('*').eq('world_id', state.currentWorld.id).order('created_at', { ascending: false });
     const { data: rivs } = await supabaseClient.from('world_rivalries').select('*').eq('world_id', state.currentWorld.id).eq('active', true);
+    const { data: events } = await supabaseClient.from('world_events').select('*').eq('world_id', state.currentWorld.id).order('created_at', { ascending: false }).limit(10);
     document.getElementById('primitives-list').innerHTML =
       (rivs?.length ? '<h3 style="color:#ff8c00;font-size:13px;margin-bottom:6px;">⚔️ Rivalità Epiche Attive</h3>' + rivs.map(r => `<div class="card-item card-dark"><b>${r.faction_a.toUpperCase()} vs ${r.faction_b.toUpperCase()}</b> (${r.tension}%): ${r.subject}</div>`).join('') : '') +
       (data?.length ? data.map(p => `<div class="card-item ${p.creator === 'dark' ? 'card-dark' : ''}"><b>${p.name}</b> <i>(${p.category})</i><br>${p.rules?.descrizione || ''}</div>`).join('') : '');
+    document.getElementById('world-events-list').innerHTML = events?.length
+      ? '<h3 style="color:#00ffff;font-size:13px;margin:10px 0 6px;">📡 Ultimi Eventi del Mondo</h3>' + events.map(e => `<div class="card-item"><b>${e.title || e.event_type}</b> <span class="sub-text">${new Date(e.created_at).toLocaleString('it-IT')}</span><br>${e.description || ''}</div>`).join('')
+      : '<div class="card-item">Nessun evento recente.</div>';
   }
   if (id === 'modal-book') {
     const { data } = await supabaseClient.from('world_chapters').select('*').eq('world_id', state.currentWorld.id).order('chapter_number', { ascending: true });

@@ -1,7 +1,7 @@
 import { state, supabaseClient } from './state.js';
-import { scene, camera, orbitCtrl } from './scene.js';
+import { scene, camera, orbitCtrl, getTerrainHeight } from './scene.js';
 import { spawnPetMesh } from './avatars.js';
-import { updateHUDWallet } from './ui.js';
+import { updateHUDWallet, openActivityModal } from './ui.js';
 
 const keys = {};
 let camAngle = 0, camPitch = 0.44, camDist = 10.5;
@@ -106,10 +106,12 @@ export function updateMovement() {
     avatar.rotation.y = Math.atan2(dx, dz);
     if (!checkCollision(avatar.position.x + dx, avatar.position.z)) {
       avatar.position.x += dx;
+      avatar.position.y = getTerrainHeight(avatar.position.x, avatar.position.z);
       if (orbitCtrl) camera.position.x += dx;
     }
     if (!checkCollision(avatar.position.x, avatar.position.z + dz)) {
       avatar.position.z += dz;
+      avatar.position.y = getTerrainHeight(avatar.position.x, avatar.position.z);
       if (orbitCtrl) camera.position.z += dz;
     }
 
@@ -136,6 +138,7 @@ export function updateMovement() {
   if (state.myPetMesh) {
     state.myPetMesh.position.x += (avatar.position.x + 2.2 - state.myPetMesh.position.x) * 0.05;
     state.myPetMesh.position.z += (avatar.position.z + 2.2 - state.myPetMesh.position.z) * 0.05;
+    state.myPetMesh.position.y += (avatar.position.y - state.myPetMesh.position.y) * 0.05;
   }
 
   if (orbitCtrl) {
@@ -166,7 +169,7 @@ export function updateMovement() {
 
 export function teleportTo(x, z) {
   if (!state.myAvatarMesh) return;
-  state.myAvatarMesh.position.set(x, 0, z);
+  state.myAvatarMesh.position.set(x, getTerrainHeight(x, z), z);
   if (orbitCtrl) camera.position.set(x, 5.5, z + 9);
 }
 
@@ -182,6 +185,11 @@ export async function interactNearby() {
   }
   const near = state.interactiveEntities[idx];
   const e = near.ent;
+  const isActivity = e.visual_params?.is_activity || e.entity_type === 'attività' || String(e.entity_type || '').startsWith('attività_');
+  if (isActivity) {
+    openActivityModal();
+    return;
+  }
 
   if (e.entity_type === 'fauna') {
     const tame = confirm(`Hai incontrato ${e.name}!\nOK = ADDOMESTICA come Pet (10 Argento) | ANNULLA = CACCIA (+15 Argento)`);

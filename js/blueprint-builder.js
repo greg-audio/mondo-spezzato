@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { scene } from './scene.js';
+import { scene, getTerrainHeight } from './scene.js';
 import { makePBRMaterial, makeLabel } from './graphics.js';
 
 export function buildBlueprintEntity(ent) {
@@ -36,7 +36,7 @@ export function buildBlueprintEntity(ent) {
   const lbl = makeLabel(ent.name, parts[0]?.color || '#ffd700');
   lbl.position.y = 7;
   g.add(lbl);
-  g.position.set(px, 0, pz);
+  g.position.set(px, getTerrainHeight(px, pz), pz);
   scene.add(g);
 }
 
@@ -50,6 +50,6 @@ export function runProceduralSandbox(ent) {
   } catch (e) {
     console.warn('Errore script procedurale AI su ' + ent.name + ':', e.message);
   }
-  g.position.set(Number(ent.pos_x) || 0, 0, Number(ent.pos_z) || 0);
+  g.position.set(Number(ent.pos_x) || 0, getTerrainHeight(Number(ent.pos_x) || 0, Number(ent.pos_z) || 0), Number(ent.pos_z) || 0);
   scene.add(g);
 }

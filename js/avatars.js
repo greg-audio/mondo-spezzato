@@ -1,10 +1,19 @@
 import { state } from './state.js';
-import { scene } from './scene.js';
+import { scene, getTerrainHeight } from './scene.js';
 import { makePBRMaterial, makeLabel } from './graphics.js';
 
 const gltfLoader = THREE.GLTFLoader ? new THREE.GLTFLoader() : null;
 const glbMixers = [];
 const DEFAULT_GLB_BASE = 'https://githubusercontent.com';
+const glbCache = new Map();
+const glbFailed = new Set();
+
+function loadGlb(url, onLoad) {
+  if (glbFailed.has(url)) { onLoad(null); return; }
+  const cached = glbCache.get(url);
+  if (cached) { onLoad(cached); return; }
+  gltfLoader.load(url, gltf => { glbCache.set(url, gltf); onLoad(gltf); }, undefined, () => { glbFailed.add(url); onLoad(null); });
+}
 
 export function updateAvatarMixers(delta) {
   glbMixers.forEach(m => m.mixer.update(delta));
@@ -30,8 +39,9 @@ function attachGearSlot(targetGroup, slot, item, armL, armR, legL, legR) {
   const mat = makePBRMaterial(item.material, item.visual_params?.color);
 
   if (item.visual_params?.glb_url && gltfLoader) {
-    gltfLoader.load(item.visual_params.glb_url, gltf => {
-      const m = gltf.scene;
+    loadGlb(item.visual_params.glb_url, gltf => {
+      if (!gltf) return;
+      const m = gltf.scene.clone();
       const yOffsets = { elmo: 2.15, corazza: 1.35, spallacci: 1.72, guanti: 1.0, schinieri: 0.45, mantello: 1.2 };
       m.position.set(0, yOffsets[slot] || 1.2, slot === 'mantello' ? -0.35 : 0);
       targetGroup.add(m);
@@ -39,26 +49,76 @@ function attachGearSlot(targetGroup, slot, item, armL, armR, legL, legR) {
     return;
   }
 
+  const asymmetric = Boolean(item.visual_params?.asimmetria || item.visual_params?.asymmetric);
+
+  if (slot === 'vestito') {
+    const robe = new THREE.Mesh(new THREE.ConeGeometry(0.64, 1.62, 14, 1, true), mat);
+    robe.position.set(0, 1.12, -0.04);
+    robe.scale.set(0.92, 1, 0.82);
+    targetGroup.add(robe);
+    if (asymmetric) {
+      const sash = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.15, 0.12), mat);
+      sash.position.set(0.42, 1.18, 0.12);
+      sash.rotation.z = -0.18;
+      targetGroup.add(sash);
+    }
+    return;
+  }
+
   if (slot === 'elmo') {
     const helm = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), mat);
     helm.position.set(0, 2.11, 0); targetGroup.add(helm);
+    if (asymmetric) {
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.62, 0.42), mat);
+      crest.position.set(0.24, 2.32, 0.08);
+      crest.rotation.z = -0.16;
+      targetGroup.add(crest);
+    }
   } else if (slot === 'corazza') {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.30, 0.88, 16), mat);
     plate.position.y = 1.32; targetGroup.add(plate);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.16, 16), mat);
+    belt.position.y = 0.98; targetGroup.add(belt);
+    if (asymmetric) {
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.52, 0.42), mat);
+      pauldron.position.set(0.44, 1.5, 0.08);
+      pauldron.rotation.z = -0.18;
+      targetGroup.add(pauldron);
+    }
   } else if (slot === 'spallacci') {
     const pL = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), mat);
     pL.position.set(-0.46, 1.72, 0);
     const pR = pL.clone(); pR.position.x = 0.46;
     targetGroup.add(pL, pR);
+    if (asymmetric) {
+      const extra = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), mat);
+      extra.position.set(0.62, 1.84, 0.06);
+      targetGroup.add(extra);
+    }
   } else if (slot === 'guanti' && armL && armR) {
     const brL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.34, 10), mat);
     brL.position.y = -0.55; armL.add(brL); armR.add(brL.clone());
+    if (asymmetric) {
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 0.10), mat);
+      buckle.position.set(0.14, -0.62, 0.12);
+      armR.add(buckle);
+    }
   } else if (slot === 'schinieri' && legL && legR) {
     const grL = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.10, 0.42, 10), mat);
     grL.position.y = -0.58; legL.add(grL); legR.add(grL.clone());
+    if (asymmetric) {
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.22), mat);
+      guard.position.set(0.10, -0.72, 0.10);
+      legR.add(guard);
+    }
   } else if (slot === 'mantello') {
     const cape = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.18, 0.06), mat);
     cape.position.set(0, 1.15, -0.34); cape.rotation.x = 0.14; targetGroup.add(cape);
+    if (asymmetric) {
+      const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.10), mat);
+      clasp.position.set(0.30, 1.62, -0.26);
+      targetGroup.add(clasp);
+    }
   }
 }
 
@@ -93,6 +153,23 @@ export function buildAvatarMesh(dna, equipped = {}, labelText = '') {
   const legL = buildLimb(0.135, 0.09, 0.82, clothMat); legL.position.set(-0.17, 0.84, 0);
   const legR = buildLimb(0.135, 0.09, 0.82, clothMat); legR.position.set(0.17, 0.84, 0);
   bodyRoot.add(armL, armR, legL, legR);
+
+  if (sil === 'nanica') {
+    const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), clothMat);
+    shoulders.position.set(0, 1.74, 0);
+    shoulders.scale.set(1.45, 0.62, 0.85);
+    bodyRoot.add(shoulders);
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), clothMat);
+    hips.position.set(0, 0.9, 0);
+    hips.scale.set(1.3, 0.7, 0.9);
+    bodyRoot.add(hips);
+  } else if (sil === 'orchesca') {
+    const hump = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), clothMat);
+    hump.position.set(0, 1.98, -0.2);
+    hump.scale.set(1.15, 0.85, 0.95);
+    bodyRoot.add(hump);
+  }
+
   group.userData = { legL, legR, armL, armR };
 
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.18, 12), skinMat); neck.position.y = 1.80;
@@ -145,7 +222,7 @@ export function buildAvatarMesh(dna, equipped = {}, labelText = '') {
     tail.position.set(0, 0.72, -0.38); tail.rotation.x = -0.75; group.add(tail);
   }
 
-  ['elmo', 'corazza', 'spallacci', 'guanti', 'schinieri', 'mantello'].forEach(slot => {
+  ['elmo', 'corazza', 'spallacci', 'guanti', 'schinieri', 'mantello', 'vestito'].forEach(slot => {
     attachGearSlot(group, slot, equipped[slot], armL, armR, legL, legR);
   });
 
@@ -160,10 +237,11 @@ export function buildAvatarMesh(dna, equipped = {}, labelText = '') {
 
   if (gltfLoader) {
     const glbSrc = dna.glb_url || (DEFAULT_GLB_BASE + ((sil === 'automa' || sil === 'golem') ? 'RobotExpressive/RobotExpressive.glb' : (sil === 'elfica' ? 'Xbot.glb' : 'Soldier.glb')));
-    gltfLoader.load(glbSrc, gltf => {
+    const scaleFix = (!dna.glb_url && (sil === 'automa' || sil === 'golem')) ? 0.55 : 1.45;
+    const applyGlb = gltf => {
+      if (!gltf) return;
       group.remove(bodyRoot);
-      const model = gltf.scene;
-      const scaleFix = (!dna.glb_url && (sil === 'automa' || sil === 'golem')) ? 0.55 : 1.45;
+      const model = gltf.scene.clone();
       model.scale.set(scaleFix, scaleFix, scaleFix);
       if (!dna.glb_url && sil !== 'automa' && sil !== 'golem' && sil !== 'elfica') model.rotation.y = Math.PI;
       model.traverse(node => {
@@ -185,7 +263,10 @@ export function buildAvatarMesh(dna, equipped = {}, labelText = '') {
         group.userData.walkAct = walkAct;
         glbMixers.push({ mixer, group });
       }
-    });
+    };
+    const cached = glbCache.get(glbSrc);
+    if (cached) { applyGlb(cached); }
+    else loadGlb(glbSrc, applyGlb);
   }
   return group;
 }
@@ -202,7 +283,8 @@ export function spawnPetMesh() {
   petGroup.add(body, head, lbl);
   const ax = state.myAvatarMesh ? state.myAvatarMesh.position.x : 0;
   const az = state.myAvatarMesh ? state.myAvatarMesh.position.z : 65;
-  petGroup.position.set(ax + 2, 0, az + 2);
+  const ay = state.myAvatarMesh ? state.myAvatarMesh.position.y : getTerrainHeight(ax + 2, az + 2);
+  petGroup.position.set(ax + 2, ay, az + 2);
   scene.add(petGroup);
   state.myPetMesh = petGroup;
 }

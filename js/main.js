@@ -1,9 +1,9 @@
 import { state, supabaseClient } from './state.js';
-import { scene, camera, renderer, getCelestialCycle } from './scene.js';
+import { scene, camera, renderer, getCelestialCycle, getTerrainHeight } from './scene.js';
 import { buildAvatarMesh, spawnPetMesh, updateAvatarMixers } from './avatars.js';
 import { renderEntity3D, startRealtimeSync } from './world-sync.js';
 import { initControls, updateMovement, teleportTo, toggleSprint, interactNearby } from './controls.js';
-import { openModal, closeModals, saveAvatarDNA, equipItem, sendPrayer, sendCreatorWhisper, triggerImmediateTurn, drawMinimap, renderDynamicRaceControls } from './ui.js';
+import { openModal, closeModals, saveAvatarDNA, equipItem, sendPrayer, sendCreatorWhisper, triggerImmediateTurn, drawMinimap, renderDynamicRaceControls, forgePlayerItem, openActivityModal, participateActivity } from './ui.js';
 import { initAuthAndProfile, loginUser, registerUser, logoutUser, toggleP2P } from './auth.js';
 import { INITIAL_LANDMARKS } from '../data/landmarks.js';
 import { BASE_RACES } from '../data/races.js';
@@ -18,11 +18,14 @@ Object.assign(window, {
   openModal, closeModals, saveAvatarDNA, equipItem,
   sendPrayer, sendCreatorWhisper, triggerImmediateTurn,
   teleportTo, toggleSprint, interactNearby,
-  loginUser, registerUser, logoutUser, toggleP2P
+  loginUser, registerUser, logoutUser, toggleP2P,
+  forgePlayerItem, openActivityModal, participateActivity
 });
 
+window.__mondoDebug = { state, scene, camera, renderer };
+
 state.myAvatarMesh = buildAvatarMesh(state.myDNA, state.myEquipped, state.myUsername);
-state.myAvatarMesh.position.set(0, 0, 65);
+state.myAvatarMesh.position.set(0, getTerrainHeight(0, 65), 65);
 scene.add(state.myAvatarMesh);
 spawnPetMesh();
 
@@ -82,34 +85,41 @@ async function initGame() {
 }
 
 let lastHudUpdate = 0;
+let lastCyclePhase = '';
+const cyclePhaseEl = document.getElementById('cycle-phase');
 function animate() {
   requestAnimationFrame(animate);
+  const now = Date.now();
+  const frameTime = now * 0.001;
   updateAvatarMixers(0.016);
   updateMovement();
   drawMinimap();
 
-  if (Date.now() - lastHudUpdate > 1000) {
-    lastHudUpdate = Date.now();
+  if (now - lastHudUpdate > 1000) {
+    lastHudUpdate = now;
     const cyc = getCelestialCycle();
-    const wTxt = document.getElementById('wallet-hud')?.innerText || '0 Oro 25 Arg 0 Ram';
-    document.getElementById('cycle-status').innerHTML = `${cyc.phase} | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">${wTxt}</span>`;
+    if (cyclePhaseEl && cyc.phase !== lastCyclePhase) {
+      lastCyclePhase = cyc.phase;
+      cyclePhaseEl.textContent = cyc.phase;
+    }
   }
 
   state.animatedEntities.forEach(a => {
     if (a.rotX) a.mesh.rotation.x += a.rotX;
     if (a.rotY) a.mesh.rotation.y += a.rotY;
     if (a.rotZ) a.mesh.rotation.z += a.rotZ;
-    if (a.patrolOriginX !== undefined && state.myAvatarMesh) {
+    if (a.isPatrol && a.patrolOriginX !== undefined && state.myAvatarMesh) {
       const dPlayer = Math.hypot(a.patrolOriginX - state.myAvatarMesh.position.x, a.patrolOriginZ - state.myAvatarMesh.position.z);
       a.mesh.visible = dPlayer < 320;
       if (!a.mesh.visible) return;
-      const t = Date.now() * 0.0006 + a.phase;
-      a.mesh.position.x = a.patrolOriginX + Math.cos(t) * 6;
-      a.mesh.position.z = a.patrolOriginZ + Math.sin(t) * 6;
+      const t = frameTime * (a.patrolSpeed ?? 2) + (a.patrolPhase ?? a.phase ?? 0);
+      const radius = a.patrolRadius ?? 20;
+      a.mesh.position.x = a.patrolOriginX + Math.cos(t) * radius;
+      a.mesh.position.z = a.patrolOriginZ + Math.sin(t) * radius;
       a.mesh.rotation.y = -t;
     }
     if (a.customTick) {
-      try { a.customTick(Date.now() * 0.001); } catch (e) {}
+      try { a.customTick(frameTime); } catch (e) {}
     }
   });
 

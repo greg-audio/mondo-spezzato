@@ -44,7 +44,7 @@
       <div class="title-gold" id="world-title">⚙️ Eclisse di Ferro (Era 1)</div>
       <div class="sub-text" id="deities-subtitle">☀️ Aurelius Solis vs 🌑 Noxum Obsidian vs ⚖️ Crepuscolo</div>
       <div class="balance-bar"><div id="bal-light" style="width:34%;background:#ffd700;"></div><div id="bal-twi" style="width:33%;background:#00e5ff;"></div><div id="bal-dark" style="width:33%;background:#9b30ff;"></div></div>
-      <div class="sub-text" id="cycle-status">☀️ Giorno | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">0 Oro 25 Arg 0 Ram</span></div>
+      <div class="sub-text" id="cycle-status">☀️ <span id="cycle-phase">Giorno</span> | ❤️ <span id="hp-val">100</span> 💧 <span id="mana-val">100</span> | 💰 <span id="wallet-hud">0 Oro 25 Arg 0 Ram</span></div>
     </div>
 
     <div class="panel btn-bar">
@@ -52,6 +52,7 @@
       <button onclick="openModal('modal-sheet')">📜 Scheda</button>
       <button onclick="openModal('modal-avatar')">🎭 Avatar</button>
       <button onclick="openModal('modal-gear')">🛡️ Armature</button>
+      <button onclick="openActivityModal()">🎯 Attività</button>
       <button onclick="openModal('modal-map')">🗺️ Mappa</button>
       <button onclick="openModal('modal-comics'); window.resetComicsBadge && window.resetComicsBadge();">💬 Fumetti <span id="comics-badge" style="display:none;background:#ff3333;color:#fff;border-radius:9px;padding:0 6px;font-size:10px;margin-left:4px;">0</span></button>
       <button onclick="openModal('modal-pray')">🙏 Prega</button>
@@ -121,9 +122,46 @@
   </div>
 
   <div id="modal-gear" class="modal">
-    <h2>🛡️ Armadietto Modulare (6 Slot Indipendenti) <button onclick="closeModals()">✕</button></h2>
+    <h2>🛡️ Armadietto Forgia Giocatore (7 Slot Indipendenti) <button onclick="closeModals()">✕</button></h2>
     <div id="equipped-summary" class="card-item">Nessun pezzo equipaggiato.</div>
     <div id="items-catalog-list">Caricamento armature e vestiti forgiati dalle IA...</div>
+    <div class="card-item" style="margin-top:10px;">
+      <b>🔥 Forgia Giocatore</b> <span class="sub-text">Crea un pezzo per il tuo personaggio e inseriscilo in world_items.</span>
+      <div class="grid-2" style="margin-top:8px;">
+        <div class="form-group"><label>Slot</label><select id="forge-slot">
+          <option value="elmo">Elmo</option><option value="corazza">Corazza</option>
+          <option value="spallacci">Spallacci</option><option value="guanti">Guanti</option>
+          <option value="schinieri">Schinieri</option><option value="mantello">Mantello</option>
+          <option value="vestito">Vestito / Abito</option>
+        </select></div>
+        <div class="form-group"><label>Categoria</label><select id="forge-category">
+          <option value="armatura">Armatura</option><option value="vestito">Vestito</option>
+          <option value="reliquia">Reliquia</option>
+        </select></div>
+        <div class="form-group"><label>Stile</label><select id="forge-style">
+          <option>romana</option><option>gotica</option><option>steampunk</option><option>arcana</option>
+          <option>abisso</option><option>toga</option><option>abito_gotico</option><option>gilet_ingegnere</option><option>tunica_bardo</option>
+        </select></div>
+        <div class="form-group"><label>Materiale</label><select id="forge-material">
+          <option>legno_cuoio</option><option>lamiera</option><option>ottone</option><option>marmo_acciaio</option>
+          <option>ossidiana</option><option>cristallo_crepuscolo</option>
+        </select></div>
+        <div class="form-group"><label>Nome</label><input id="forge-name" placeholder="Egida del Viandante" /></div>
+        <div class="form-group"><label>Descrizione</label><input id="forge-desc" placeholder="Prova e valore dei tuoi passi." /></div>
+        <div class="form-group"><label>Colore</label><input type="color" id="forge-color" value="#ffd700" /></div>
+        <div class="form-group"><label>Prezzo (rame)</label><input id="forge-price" type="number" min="100" value="800" /></div>
+        <div class="form-group"><label>Bonus HP</label><input id="forge-bonus-hp" type="number" value="10" /></div>
+        <div class="form-group"><label>Bonus Mana</label><input id="forge-bonus-mana" type="number" value="8" /></div>
+        <div class="form-group"><label>Bonus Forza</label><input id="forge-bonus-forza" type="number" value="2" /></div>
+        <div class="form-group"><label><input type="checkbox" id="forge-asym" /> Asimmetria / dettagli unici</label></div>
+      </div>
+      <button onclick="forgePlayerItem()">🔥 Forgia e aggiungi all'Armadietto</button>
+    </div>
+  </div>
+
+  <div id="modal-activity" class="modal">
+    <h2>🎯 Attività Giocabili <button onclick="closeModals()">✕</button></h2>
+    <div id="activity-list">Caricamento attività...</div>
   </div>
 
   <div id="modal-map" class="modal" style="max-width:660px;">
@@ -154,6 +192,7 @@
   <div id="modal-laws" class="modal">
     <h2>⚡ Leggi del Mana, Razze & Rivalità Epiche <button onclick="closeModals()">✕</button></h2>
     <div id="primitives-list">Caricamento...</div>
+    <div id="world-events-list" style="margin-top:10px;"></div>
   </div>
 
   <div id="modal-book" class="modal">
