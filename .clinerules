@@ -1,0 +1,3 @@
+
+## AI VISION EYE — DIVIETO DI LAVORARE ALLA CIECA SULLE GUI (`T18`)
+- Prima di dichiarare completata qualsiasi GUI o blueprint HTML5/CSS/SVG, l'agente DEVE eseguire `gui-tester --vision-critique` (e `--ai-vision` se disponibile), leggere `target/gui_audit/<plugin>_critique.json` e ispezionare visivamente `target/gui_audit/<plugin>_vision.png` correggendo eventuali difetti estetici o di allineamento fino a `score >= 8` e `0` violazioni.
